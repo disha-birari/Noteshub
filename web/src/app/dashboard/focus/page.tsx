@@ -1,0 +1,404 @@
+"use client";
+
+import React, { useState, useEffect, useRef } from 'react';
+import Sidebar from '@/components/Sidebar';
+import { useAuth } from '@/hooks/useAuth';
+import { db } from '@/lib/firebase';
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { 
+  Timer, 
+  Play, 
+  Pause, 
+  RotateCcw, 
+  Volume2, 
+  VolumeX, 
+  Award, 
+  Flame,
+  Music,
+  CloudRain,
+  Coffee,
+  Sparkles,
+  CheckCircle2,
+  Loader2
+} from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+
+export default function FocusPage() {
+  const { user, loading } = useAuth();
+  const [mounted, setMounted] = useState(false);
+
+  // Timer Configuration
+  const [mode, setMode] = useState<'study' | 'short' | 'long'>('study');
+  const [timeLeft, setTimeLeft] = useState(25 * 60);
+  const [isActive, setIsActive] = useState(false);
+  const [completedSessions, setCompletedSessions] = useState(0);
+
+  // Audio Mixer States
+  const [audioStates, setAudioStates] = useState({
+    lofi: false,
+    rain: false,
+    cafe: false
+  });
+
+  const [audioVolumes, setAudioVolumes] = useState({
+    lofi: 0.5,
+    rain: 0.5,
+    cafe: 0.5
+  });
+
+  // Audio Ref instances
+  const lofiRef = useRef<HTMLAudioElement | null>(null);
+  const rainRef = useRef<HTMLAudioElement | null>(null);
+  const cafeRef = useRef<HTMLAudioElement | null>(null);
+
+  // Initial durations
+  const durations = {
+    study: 25 * 60,
+    short: 5 * 60,
+    long: 15 * 60
+  };
+
+  useEffect(() => {
+    setMounted(true);
+    // Initialize audio elements
+    lofiRef.current = new Audio('https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3');
+    lofiRef.current.loop = true;
+    
+    rainRef.current = new Audio('https://assets.mixkit.co/active_storage/sfx/2433/2433-84.wav');
+    rainRef.current.loop = true;
+
+    cafeRef.current = new Audio('https://assets.mixkit.co/active_storage/sfx/2568/2568-84.wav');
+    cafeRef.current.loop = true;
+
+    return () => {
+      // Pause all audio on unmount
+      lofiRef.current?.pause();
+      rainRef.current?.pause();
+      cafeRef.current?.pause();
+    };
+  }, []);
+
+  // Timer Countdown Logic
+  useEffect(() => {
+    let interval: any = null;
+
+    if (isActive && timeLeft > 0) {
+      interval = setInterval(() => {
+        setTimeLeft(time => time - 1);
+      }, 1000);
+    } else if (timeLeft === 0 && isActive) {
+      handleSessionComplete();
+    }
+
+    return () => clearInterval(interval);
+  }, [isActive, timeLeft]);
+
+  // Sync mode times
+  const changeMode = (newMode: 'study' | 'short' | 'long') => {
+    setIsActive(false);
+    setMode(newMode);
+    setTimeLeft(durations[newMode]);
+  };
+
+  const toggleTimer = () => {
+    setIsActive(!isActive);
+  };
+
+  const resetTimer = () => {
+    setIsActive(false);
+    setTimeLeft(durations[mode]);
+  };
+
+  const handleSessionComplete = async () => {
+    setIsActive(false);
+    setCompletedSessions(prev => prev + 1);
+    
+    // Play completion chime
+    try {
+      const chime = new Audio('https://assets.mixkit.co/active_storage/sfx/2019/2019-84.wav');
+      chime.volume = 0.6;
+      chime.play();
+    } catch (e) {
+      console.log("Error playing chime:", e);
+    }
+
+    // Save Focus Session Activity log to Firestore
+    if (user) {
+      try {
+        await addDoc(collection(db, 'users', user.uid, 'activity'), {
+          type: 'focus_session',
+          mode: mode,
+          durationMinutes: durations[mode] / 60,
+          timestamp: serverTimestamp()
+        });
+      } catch (err) {
+        console.error("Error saving focus session:", err);
+      }
+    }
+
+    // Auto-transition study to short break
+    if (mode === 'study') {
+      alert("🎉 Focus session complete! Time for a short break.");
+      changeMode('short');
+    } else {
+      alert("☕ Break complete! Back to studying.");
+      changeMode('study');
+    }
+  };
+
+  // Audio Toggles
+  const toggleAudio = (type: 'lofi' | 'rain' | 'cafe') => {
+    const audioObj = type === 'lofi' ? lofiRef.current : type === 'rain' ? rainRef.current : cafeRef.current;
+    if (!audioObj) return;
+
+    const currentlyOn = audioStates[type];
+    if (currentlyOn) {
+      audioObj.pause();
+    } else {
+      audioObj.volume = audioVolumes[type];
+      audioObj.play().catch(err => console.log("Audio play failed:", err));
+    }
+
+    setAudioStates(prev => ({ ...prev, [type]: !currentlyOn }));
+  };
+
+  // Volume Handlers
+  const handleVolumeChange = (type: 'lofi' | 'rain' | 'cafe', vol: number) => {
+    const audioObj = type === 'lofi' ? lofiRef.current : type === 'rain' ? rainRef.current : cafeRef.current;
+    if (audioObj) {
+      audioObj.volume = vol;
+    }
+    setAudioVolumes(prev => ({ ...prev, [type]: vol }));
+  };
+
+  // Format Helper: 00:00
+  const formatTime = (seconds: number) => {
+    const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+    const s = (seconds % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+  };
+
+  // SVG Progress Ring calculations
+  const totalDuration = durations[mode];
+  const radius = 120;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference - (timeLeft / totalDuration) * circumference;
+
+  if (!mounted || loading || !user) {
+    return (
+      <div className="min-h-screen bg-[#F9FAFB] flex items-center justify-center">
+        <Loader2 className="animate-spin text-[#1E293B]" size={40} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] flex">
+      <Sidebar />
+
+      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10 max-w-5xl mx-auto flex flex-col gap-8">
+        
+        {/* Header */}
+        <header className="flex justify-between items-start gap-4">
+          <div>
+            <h1 className="text-3xl font-black text-[#1E293B]">Focus Space</h1>
+            <p className="text-[#64748B] font-medium mt-1">Immersive Pomodoro timer & ambient sound mixer</p>
+          </div>
+          
+          <div className="px-4 py-2 bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs font-black rounded-xl flex items-center gap-1.5 shadow-sm">
+            <Flame size={14} className="text-orange-500 animate-bounce" />
+            Sessions Completed: {completedSessions}
+          </div>
+        </header>
+
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-8 items-start">
+          
+          {/* Left panel: Circular Timer */}
+          <div className="lg:col-span-3 bg-white border border-slate-100 rounded-3xl p-8 shadow-sm flex flex-col items-center gap-8 relative overflow-hidden">
+            
+            {/* Ambient glows */}
+            <div className="absolute top-[-100px] left-[-100px] w-64 h-64 bg-indigo-100/30 blur-[60px] rounded-full -z-10 animate-pulse" />
+            
+            {/* Mode Selector tabs */}
+            <div className="flex gap-2 p-1 bg-slate-50 border border-slate-100 rounded-xl w-full max-w-xs justify-center shrink-0">
+              {(['study', 'short', 'long'] as const).map(m => (
+                <button
+                  key={m}
+                  onClick={() => changeMode(m)}
+                  className={`flex-1 py-2 text-xs font-bold rounded-lg uppercase tracking-wider transition-all cursor-pointer ${mode === m ? 'bg-[#1E293B] text-white shadow-md' : 'text-slate-500 hover:text-slate-800'}`}
+                >
+                  {m === 'study' ? 'Focus' : m === 'short' ? 'Short' : 'Long'}
+                </button>
+              ))}
+            </div>
+
+            {/* Circular Timer Ring */}
+            <div className="relative w-[280px] h-[280px] flex items-center justify-center">
+              <svg className="w-full h-full transform -rotate-90">
+                {/* Background Ring */}
+                <circle
+                  cx="140"
+                  cy="140"
+                  r={radius}
+                  className="stroke-slate-100"
+                  strokeWidth="8"
+                  fill="transparent"
+                />
+                {/* Colored Ring */}
+                <motion.circle
+                  cx="140"
+                  cy="140"
+                  r={radius}
+                  className={mode === 'study' ? 'stroke-indigo-600' : mode === 'short' ? 'stroke-green-500' : 'stroke-blue-500'}
+                  strokeWidth="8"
+                  fill="transparent"
+                  strokeDasharray={circumference}
+                  animate={{ strokeDashoffset }}
+                  transition={{ ease: 'linear', duration: 0.3 }}
+                />
+              </svg>
+
+              {/* Digital Countdown */}
+              <div className="absolute flex flex-col items-center justify-center gap-1">
+                <span className="text-4xl md:text-5xl font-black text-slate-800 tracking-tight">
+                  {formatTime(timeLeft)}
+                </span>
+                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                  {mode === 'study' ? 'STUDY SESSION' : 'BREAK TIME'}
+                </span>
+              </div>
+            </div>
+
+            {/* Timer Controllers */}
+            <div className="flex items-center gap-4">
+              <button
+                onClick={resetTimer}
+                className="w-12 h-12 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-800 hover:shadow-md transition-all cursor-pointer"
+                title="Reset Session"
+              >
+                <RotateCcw size={18} />
+              </button>
+
+              <button
+                onClick={toggleTimer}
+                className={`w-16 h-16 rounded-2xl flex items-center justify-center text-white shadow-lg transition-all transform hover:scale-105 cursor-pointer ${
+                  isActive 
+                    ? 'bg-slate-800 hover:bg-slate-700 shadow-slate-200' 
+                    : mode === 'study' 
+                      ? 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-100' 
+                      : 'bg-green-500 hover:bg-green-600 shadow-green-100'
+                }`}
+              >
+                {isActive ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-1" />}
+              </button>
+
+              <div className="w-12 h-12 flex items-center justify-center text-slate-300" />
+            </div>
+
+          </div>
+
+          {/* Right panel: Ambient Sounds Mixer */}
+          <div className="lg:col-span-2 bg-white border border-slate-100 rounded-3xl p-6 lg:p-8 shadow-sm flex flex-col gap-6">
+            <div>
+              <h2 className="text-xl font-bold text-[#1E293B]">Ambient Mixer</h2>
+              <p className="text-xs text-[#64748B] font-medium mt-1">Blend customizable background sounds</p>
+            </div>
+
+            <div className="flex flex-col gap-5">
+              
+              {/* Lo-Fi Music Card */}
+              <div className="p-4 bg-[#F8FAFC] border border-slate-100 rounded-2xl flex items-center justify-between gap-4">
+                <button
+                  onClick={() => toggleAudio('lofi')}
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+                    audioStates.lofi ? 'bg-indigo-600 text-white shadow-md' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
+                  }`}
+                >
+                  <Music size={18} />
+                </button>
+                <div className="flex-1 flex flex-col gap-1.5">
+                  <span className="text-xs font-bold text-slate-800">Lo-Fi Study Beats</span>
+                  <div className="flex items-center gap-2">
+                    <VolumeX size={12} className="text-slate-400" />
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={audioVolumes.lofi}
+                      onChange={(e) => handleVolumeChange('lofi', parseFloat(e.target.value))}
+                      disabled={!audioStates.lofi}
+                      className="flex-1 h-1 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600 disabled:opacity-30"
+                    />
+                    <Volume2 size={12} className="text-slate-400" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Rain Sound Card */}
+              <div className="p-4 bg-[#F8FAFC] border border-slate-100 rounded-2xl flex items-center justify-between gap-4">
+                <button
+                  onClick={() => toggleAudio('rain')}
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+                    audioStates.rain ? 'bg-indigo-600 text-white shadow-md' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
+                  }`}
+                >
+                  <CloudRain size={18} />
+                </button>
+                <div className="flex-1 flex flex-col gap-1.5">
+                  <span className="text-xs font-bold text-slate-800">Rainfall Ambient</span>
+                  <div className="flex items-center gap-2">
+                    <VolumeX size={12} className="text-slate-400" />
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={audioVolumes.rain}
+                      onChange={(e) => handleVolumeChange('rain', parseFloat(e.target.value))}
+                      disabled={!audioStates.rain}
+                      className="flex-1 h-1 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600 disabled:opacity-30"
+                    />
+                    <Volume2 size={12} className="text-slate-400" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Cafe Ambience Card */}
+              <div className="p-4 bg-[#F8FAFC] border border-slate-100 rounded-2xl flex items-center justify-between gap-4">
+                <button
+                  onClick={() => toggleAudio('cafe')}
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+                    audioStates.cafe ? 'bg-indigo-600 text-white shadow-md' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
+                  }`}
+                >
+                  <Coffee size={18} />
+                </button>
+                <div className="flex-1 flex flex-col gap-1.5">
+                  <span className="text-xs font-bold text-slate-800">Cozy Coffee Shop</span>
+                  <div className="flex items-center gap-2">
+                    <VolumeX size={12} className="text-slate-400" />
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={audioVolumes.cafe}
+                      onChange={(e) => handleVolumeChange('cafe', parseFloat(e.target.value))}
+                      disabled={!audioStates.cafe}
+                      className="flex-1 h-1 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600 disabled:opacity-30"
+                    />
+                    <Volume2 size={12} className="text-slate-400" />
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+        </div>
+
+      </main>
+    </div>
+  );
+}

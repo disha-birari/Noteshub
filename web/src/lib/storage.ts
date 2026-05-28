@@ -1,10 +1,9 @@
-import { supabase } from './supabase';
+import { storage } from './firebase';
+import { ref, uploadBytes, getDownloadURL, listAll } from 'firebase/storage';
 import { saveNoteToFirestore } from './saveNoteToFirestore';
 
-
-
 /**
- * Uploads a file to Supabase Storage
+ * Uploads a file to Firebase Storage
  * @param file The file to upload
  * @param metadata Metadata for the note (title, branch, semester, etc.)
  * @param bucket The name of the bucket (default: 'notes')
@@ -27,22 +26,14 @@ export const uploadFile = async (
     const fileName = `${metadata.userId}/${Math.random().toString(36).substring(2)}_${Date.now()}.${fileExt}`;
     const filePath = `${fileName}`;
 
-    // 1. Upload to Supabase Storage
-    const { data, error } = await supabase.storage
-      .from(bucket)
-      .upload(filePath, file, {
-        cacheControl: '3600',
-        upsert: false
-      });
+    // 1. Upload to Firebase Storage
+    const storageRef = ref(storage, `${bucket}/${filePath}`);
+    const uploadResult = await uploadBytes(storageRef, file, {
+      contentType: file.type // Set content type explicitly
+    });
 
-    if (error) {
-      throw error;
-    }
-
-    // 2. Get the public URL
-    const { data: { publicUrl } } = supabase.storage
-      .from(bucket)
-      .getPublicUrl(filePath);
+    // 2. Get the download URL
+    const publicUrl = await getDownloadURL(uploadResult.ref);
 
     // 3. Save metadata to Firestore using the utility
     const docId = await saveNoteToFirestore(
@@ -64,25 +55,23 @@ export const uploadFile = async (
     return { publicUrl, docId };
 
   } catch (error: any) {
-    console.error('Error handling upload:', error.message);
+    console.error('Error handling upload:', error.message || error);
     throw error;
   }
 };
 
-
 /**
- * Lists all files in a bucket folder
+ * Lists all files in a bucket folder (Firebase version)
  * @param path The path inside the bucket
  * @param bucket The name of the bucket
  */
 export const listFiles = async (path: string = '', bucket: string = 'notes') => {
-  const { data, error } = await supabase.storage
-    .from(bucket)
-    .list(path);
-    
-  if (error) {
+  try {
+    const folderRef = ref(storage, `${bucket}/${path}`);
+    const res = await listAll(folderRef);
+    return res.items;
+  } catch (error) {
+    console.error('Error listing files:', error);
     throw error;
   }
-  
-  return data;
 };

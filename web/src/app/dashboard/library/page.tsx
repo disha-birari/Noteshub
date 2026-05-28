@@ -1,25 +1,45 @@
 "use client";
 
 import { useState, useEffect } from 'react';
-
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'next/navigation';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, collection, query, where, onSnapshot, deleteDoc } from 'firebase/firestore';
-import { motion } from 'framer-motion';
-import { Loader2, Plus, TrendingUp, FileText, ExternalLink, Trash2, Folder } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { 
+  Loader2, 
+  Plus, 
+  TrendingUp, 
+  FileText, 
+  ExternalLink, 
+  Trash2, 
+  Folder, 
+  Bookmark,
+  Target, 
+  Calendar, 
+  Award,
+  ChevronRight,
+  Sparkles
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import UploadNoteModal from '@/components/UploadNoteModal';
 import Sidebar from '@/components/Sidebar';
-import { Target, Calendar, Award } from 'lucide-react';
+import { toggleBookmark } from '@/lib/engagement';
 
 export default function LibraryPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
 
+  // Core Page States
   const [userData, setUserData] = useState<any>(null);
   const [myNotes, setMyNotes] = useState<any[]>([]);
-  const [loadingData, setLoadingData] = useState(true);
+  const [savedNotes, setSavedNotes] = useState<any[]>([]);
+  
+  // Tabs and Loaders
+  const [activeSubTab, setActiveSubTab] = useState<'uploaded' | 'saved'>('uploaded');
+  const [loadingUploaded, setLoadingUploaded] = useState(true);
+  const [loadingSaved, setLoadingSaved] = useState(true);
+  
   const [mounted, setMounted] = useState(false);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
 
@@ -41,6 +61,7 @@ export default function LibraryPage() {
   useEffect(() => {
     if (!user || !mounted) return;
 
+    // Fetch user profile metadata
     const fetchUserData = async () => {
       const userDoc = await getDoc(doc(db, 'users', user.uid));
       if (userDoc.exists()) {
@@ -49,28 +70,81 @@ export default function LibraryPage() {
     };
     fetchUserData();
 
-    const q = query(
+    // Ingest student's uploaded notes
+    const uploadedQuery = query(
       collection(db, 'notes'),
       where('uploadedBy', '==', user.uid)
     );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
+    const unsubscribeUploaded = onSnapshot(uploadedQuery, (snapshot) => {
       const notes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
       setMyNotes(notes);
-      setLoadingData(false);
+      setLoadingUploaded(false);
+    }, (err) => {
+      console.error("Error loading uploaded notes:", err);
+      setLoadingUploaded(false);
     });
 
-    return () => unsubscribe();
+    // Ingest student's bookmarked saved notes
+    const savedQuery = collection(db, 'users', user.uid, 'bookmarks');
+    const unsubscribeSaved = onSnapshot(savedQuery, (snapshot) => {
+      const notes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+      setSavedNotes(notes);
+      setLoadingSaved(false);
+    }, (err) => {
+      console.error("Error loading saved bookmarks:", err);
+      setLoadingSaved(false);
+    });
+
+    return () => {
+      unsubscribeUploaded();
+      unsubscribeSaved();
+    };
   }, [user, mounted]);
 
   const handleDelete = async (noteId: string) => {
-    if (window.confirm('Are you sure you want to delete this note?')) {
+    if (window.confirm('Are you sure you want to delete this note from the library? This will delete the raw file permanently.')) {
       try {
         await deleteDoc(doc(db, 'notes', noteId));
       } catch (error) {
         console.error('Error deleting note:', error);
       }
     }
+  };
+
+  const handleRemoveBookmark = async (noteId: string) => {
+    if (user && window.confirm('Remove this note from your Saved Bookmarks?')) {
+      try {
+        await toggleBookmark(user.uid, noteId, {});
+      } catch (error) {
+        console.error('Error removing bookmark:', error);
+      }
+    }
+  };
+
+  // Smart Deck Active-Recall Time Parser
+  const getRecallAlert = (bookmarkedAt: any) => {
+    if (!bookmarkedAt) return null;
+    
+    // Parse firebase timestamp or string safely
+    const date = bookmarkedAt.seconds ? new Date(bookmarkedAt.seconds * 1000) : new Date(bookmarkedAt);
+    const diffTime = Math.abs(new Date().getTime() - date.getTime());
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    
+    if (diffDays >= 7) {
+      return {
+        text: `🧠 Active Recall Alert! Bookmarked ${diffDays} days ago. Time to test your long-term retention!`,
+        color: 'bg-rose-50 border-rose-100 hover:bg-rose-100/30 text-rose-700 font-bold tracking-tight text-[11px] py-2 px-3 border rounded-xl flex items-center justify-between gap-2 shadow-sm animate-pulse cursor-pointer'
+      };
+    } else if (diffDays >= 3) {
+      return {
+        text: `⏰ You bookmarked this ${diffDays} days ago. Tap to take a quick 2-minute revision quiz!`,
+        color: 'bg-amber-50 border-amber-100 hover:bg-amber-100/30 text-amber-700 font-bold tracking-tight text-[11px] py-2 px-3 border rounded-xl flex items-center justify-between gap-2 shadow-sm cursor-pointer'
+      };
+    }
+    return {
+      text: `✨ Smart recall queue scheduled. Next practice prompt activates in ${3 - diffDays > 0 ? 3 - diffDays : 1} days.`,
+      color: 'bg-indigo-50/50 border-indigo-50 text-indigo-600 font-bold text-[10px] py-1.5 px-3 border rounded-xl w-fit'
+    };
   };
 
   if (!mounted || loading || !user) {
@@ -86,15 +160,17 @@ export default function LibraryPage() {
       <Sidebar />
 
       {/* Main Content */}
-      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10">
+      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10 max-w-5xl mx-auto h-screen overflow-y-auto">
+        
+        {/* Header */}
         <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8 lg:mb-10">
           <div>
-            <h1 className="text-3xl font-black text-[#1E293B]">Library & Tracking</h1>
-            <p className="text-[#64748B] font-medium mt-1">Monitor your academic progress and manage materials</p>
+            <h1 className="text-3xl font-black text-[#1E293B]">My Library</h1>
+            <p className="text-[#64748B] font-medium mt-1">Manage uploaded course files and smart study bookmarks</p>
           </div>
           <Button 
             onClick={() => setIsUploadModalOpen(true)}
-            className="bg-[#1E293B] text-white rounded-xl px-6 h-12 font-bold flex items-center gap-2 hover:bg-black shadow-lg transition-all"
+            className="bg-[#1E293B] text-white rounded-xl px-6 h-12 font-bold flex items-center gap-2 hover:bg-black shadow-lg transition-all cursor-pointer"
           >
             <Plus size={20} />
             Upload Note
@@ -102,20 +178,20 @@ export default function LibraryPage() {
         </header>
 
         {/* Study Progress Section */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-12">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">
           <div className="lg:col-span-2 bg-white p-6 lg:p-8 rounded-3xl border border-[#F1F5F9] shadow-sm">
-            <h2 className="text-lg font-bold text-[#1E293B] mb-6 flex items-center gap-2">
-              <TrendingUp size={20} className="text-blue-500" />
+            <h2 className="text-sm font-black uppercase text-slate-400 tracking-widest mb-6 flex items-center gap-2">
+              <TrendingUp size={16} className="text-blue-500" />
               Study Progress
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 lg:gap-8">
               {studyStats.map((stat) => (
                 <div key={stat.label}>
                   <div className="flex justify-between mb-2">
-                    <span className="text-sm font-bold text-slate-600">{stat.label}</span>
-                    <span className="text-sm font-black text-slate-900">{stat.value}/{stat.total}</span>
+                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wide">{stat.label}</span>
+                    <span className="text-xs font-black text-slate-900">{stat.value}/{stat.total}</span>
                   </div>
-                  <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
+                  <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
                     <motion.div 
                       initial={{ width: 0 }}
                       animate={{ width: `${(stat.value / stat.total) * 100}%` }}
@@ -127,22 +203,22 @@ export default function LibraryPage() {
             </div>
           </div>
 
-          <div className="bg-[#1E293B] p-8 rounded-3xl shadow-xl text-white relative overflow-hidden">
+          <div className="bg-[#1E293B] p-6 lg:p-8 rounded-3xl shadow-xl text-white relative overflow-hidden flex flex-col justify-center">
             <div className="absolute -right-4 -top-4 w-24 h-24 bg-white/10 rounded-full blur-2xl" />
-            <h2 className="text-lg font-bold mb-6 flex items-center gap-2">
-              <Calendar size={20} className="text-blue-400" />
+            <h2 className="text-xs font-black uppercase text-white/55 tracking-widest mb-6 flex items-center gap-2">
+              <Calendar size={16} className="text-blue-400" />
               Exam Timeline
             </h2>
-            <div className="space-y-4">
+            <div className="space-y-3">
               {upcomingExams.map((exam) => (
-                <div key={exam.subject} className="flex justify-between items-center bg-white/10 p-3 rounded-xl border border-white/10">
+                <div key={exam.subject} className="flex justify-between items-center bg-white/5 p-3 rounded-xl border border-white/5">
                   <div>
-                    <p className="text-xs font-bold text-white/60 uppercase">{exam.date}</p>
-                    <p className="font-bold text-sm">{exam.subject}</p>
+                    <p className="text-[10px] font-bold text-white/50 uppercase">{exam.date}</p>
+                    <p className="font-bold text-xs">{exam.subject}</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-xl font-black">{exam.daysLeft}</p>
-                    <p className="text-[10px] font-bold text-white/40 uppercase">Days</p>
+                    <p className="text-base font-black leading-none">{exam.daysLeft}</p>
+                    <p className="text-[8px] font-black text-white/30 uppercase tracking-widest mt-0.5">Days</p>
                   </div>
                 </div>
               ))}
@@ -150,61 +226,201 @@ export default function LibraryPage() {
           </div>
         </div>
 
-        {/* My Notes List */}
-        <h2 className="text-xl font-bold text-[#1E293B] mb-6">My Uploaded Notes</h2>
-        <div className="grid grid-cols-1 gap-4">
-          {loadingData ? (
-            <div className="flex justify-center py-20">
-              <Loader2 className="animate-spin text-slate-300" size={32} />
-            </div>
-          ) : myNotes.length > 0 ? (
-            myNotes.map((note) => (
+        {/* Tab Selection panel */}
+        <div className="flex gap-6 border-b border-slate-150 mb-6 shrink-0">
+          <button
+            onClick={() => setActiveSubTab('uploaded')}
+            className={`pb-3.5 text-xs font-black uppercase tracking-widest relative cursor-pointer transition-all ${
+              activeSubTab === 'uploaded' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+            }`}
+          >
+            📂 Uploaded Library ({myNotes.length})
+            {activeSubTab === 'uploaded' && (
+              <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+            )}
+          </button>
+          <button
+            onClick={() => setActiveSubTab('saved')}
+            className={`pb-3.5 text-xs font-black uppercase tracking-widest relative cursor-pointer transition-all ${
+              activeSubTab === 'saved' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+            }`}
+          >
+            🔖 Saved Bookmarks & Smart Recall ({savedNotes.length})
+            {activeSubTab === 'saved' && (
+              <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+            )}
+          </button>
+        </div>
+
+        {/* Dynamic Lists Display */}
+        <div className="pb-16">
+          <AnimatePresence mode="wait">
+            
+            {/* TAB 1: UPLOADED NOTES */}
+            {activeSubTab === 'uploaded' && (
               <motion.div
-                layout
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                key={note.id}
-                className="bg-white p-4 lg:p-6 rounded-2xl border border-[#F1F5F9] shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 group hover:border-[#1E293B] transition-all"
+                key="uploaded-panel"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 10 }}
+                className="space-y-4"
               >
-                <div className="flex items-center gap-5">
-                  <div className="w-14 h-14 bg-slate-50 text-slate-400 rounded-2xl flex items-center justify-center group-hover:bg-blue-50 group-hover:text-blue-600 transition-all">
-                    <FileText size={28} />
+                {loadingUploaded ? (
+                  <div className="flex justify-center py-12">
+                    <Loader2 className="animate-spin text-slate-300" size={32} />
                   </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-[#1E293B]">{note.title}</h3>
-                    <div className="flex items-center gap-4 mt-1 text-xs font-bold text-[#94A3B8] uppercase">
-                      <span>{note.subject}</span>
-                      <span className="w-1 h-1 bg-slate-300 rounded-full" />
-                      <span>Sem {note.semester}</span>
+                ) : myNotes.length > 0 ? (
+                  myNotes.map((note) => (
+                    <motion.div
+                      layout
+                      key={note.id}
+                      className="bg-white p-4 lg:p-6 rounded-2xl border border-[#F1F5F9] shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 group hover:border-indigo-300 hover:shadow-md transition-all"
+                    >
+                      <div className="flex items-center gap-5">
+                        <div className="w-14 h-14 bg-slate-50 text-slate-400 rounded-2xl flex items-center justify-center group-hover:bg-indigo-50 group-hover:text-indigo-600 transition-all shadow-inner border border-slate-100">
+                          <FileText size={24} />
+                        </div>
+                        <div>
+                          <h3 className="text-base font-bold text-[#1E293B] group-hover:text-indigo-600 transition-colors">{note.title}</h3>
+                          <div className="flex items-center gap-3 mt-1 text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider">
+                            <span>{note.subject}</span>
+                            <span className="w-1 h-1 bg-slate-300 rounded-full" />
+                            <span>Sem {note.semester}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button 
+                          onClick={() => window.open(note.url, '_blank')}
+                          className="p-3 bg-slate-50 text-slate-600 rounded-xl hover:bg-indigo-50 hover:text-indigo-600 transition-all border border-slate-100 cursor-pointer shadow-sm"
+                          title="Open Note Resource"
+                        >
+                          <ExternalLink size={18} />
+                        </button>
+                        <button 
+                          onClick={() => handleDelete(note.id)}
+                          className="p-3 bg-slate-50 text-slate-600 rounded-xl hover:bg-rose-50 hover:text-rose-600 transition-all border border-slate-100 cursor-pointer shadow-sm"
+                          title="Delete Note"
+                        >
+                          <Trash2 size={18} />
+                        </button>
+                      </div>
+                    </motion.div>
+                  ))
+                ) : (
+                  <div className="py-20 text-center flex flex-col items-center gap-4 border-2 border-dashed border-slate-200 rounded-3xl bg-white shadow-sm">
+                    <div className="w-16 h-16 bg-slate-50 text-slate-300 rounded-full flex items-center justify-center">
+                      <Folder size={32} />
+                    </div>
+                    <div>
+                      <p className="text-slate-500 font-bold">No notes uploaded yet.</p>
+                      <p className="text-xs text-slate-400 font-medium mt-1">Upload your syllabus or study files to begin AI processing.</p>
                     </div>
                   </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <button 
-                    onClick={() => window.open(note.url, '_blank')}
-                    className="p-3 bg-slate-50 text-slate-600 rounded-xl hover:bg-blue-50 hover:text-blue-600 transition-all"
-                  >
-                    <ExternalLink size={20} />
-                  </button>
-                  <button 
-                    onClick={() => handleDelete(note.id)}
-                    className="p-3 bg-slate-50 text-slate-600 rounded-xl hover:bg-red-50 hover:text-red-600 transition-all"
-                  >
-                    <Trash2 size={20} />
-                  </button>
-                </div>
+                )}
               </motion.div>
-            ))
-          ) : (
-            <div className="py-20 text-center flex flex-col items-center gap-4 border-2 border-dashed border-slate-200 rounded-3xl bg-white">
-              <div className="w-16 h-16 bg-slate-50 text-slate-300 rounded-full flex items-center justify-center">
-                <Folder size={32} />
-              </div>
-              <p className="text-slate-500 font-bold">No notes uploaded yet.</p>
-            </div>
-          )}
+            )}
+
+            {/* TAB 2: SAVED BOOKMARKS WITH ACTIVE RECALL */}
+            {activeSubTab === 'saved' && (
+              <motion.div
+                key="saved-panel"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 10 }}
+                className="space-y-4"
+              >
+                {loadingSaved ? (
+                  <div className="flex justify-center py-12">
+                    <Loader2 className="animate-spin text-slate-300" size={32} />
+                  </div>
+                ) : savedNotes.length > 0 ? (
+                  savedNotes.map((note) => {
+                    const alertData = getRecallAlert(note.bookmarkedAt);
+                    const isTimeAlert = alertData && !alertData.color.includes('indigo');
+                    return (
+                      <motion.div
+                        layout
+                        key={note.id}
+                        className="bg-white p-5 lg:p-6 rounded-2xl border border-[#F1F5F9] shadow-sm flex flex-col gap-4 group hover:border-violet-300 hover:shadow-md transition-all text-left"
+                      >
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                          <div className="flex items-center gap-5">
+                            <div className="w-14 h-14 bg-violet-50 text-violet-500 rounded-2xl flex items-center justify-center border border-violet-100 shrink-0">
+                              <Bookmark size={24} fill="currentColor" />
+                            </div>
+                            <div>
+                              <h3 className="text-base font-bold text-[#1E293B] group-hover:text-violet-600 transition-colors">{note.title}</h3>
+                              <div className="flex items-center gap-3 mt-1 text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider">
+                                <span>{note.subject || 'General'}</span>
+                                {note.semester && (
+                                  <>
+                                    <span className="w-1 h-1 bg-slate-300 rounded-full" />
+                                    <span>Sem {note.semester}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 self-end sm:self-center">
+                            <button 
+                              onClick={() => window.open(note.url, '_blank')}
+                              className="h-10 px-4 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition-all shadow-sm cursor-pointer"
+                            >
+                              <ExternalLink size={14} /> View Note
+                            </button>
+                            <button 
+                              onClick={() => handleRemoveBookmark(note.id)}
+                              className="p-2.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-all cursor-pointer"
+                              title="Remove Bookmark"
+                            >
+                              <Trash2 size={18} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* RENDER SMART DECK ACTIVE RECALL NOTIFICATIONS */}
+                        {alertData && (
+                          <div className="pt-2 border-t border-slate-50 flex items-center">
+                            {isTimeAlert ? (
+                              <div 
+                                onClick={() => router.push(`/dashboard/ai-tools/quiz?noteId=${note.id}`)}
+                                className={alertData.color}
+                              >
+                                <span>{alertData.text}</span>
+                                <span className="flex items-center gap-0.5 bg-white/40 px-2 py-1 rounded-lg uppercase text-[8px] font-black tracking-widest shrink-0">
+                                  Take Quiz <ChevronRight size={10} />
+                                </span>
+                              </div>
+                            ) : (
+                              <div className={alertData.color}>
+                                {alertData.text}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </motion.div>
+                    );
+                  })
+                ) : (
+                  <div className="py-20 text-center flex flex-col items-center gap-4 border-2 border-dashed border-slate-200 rounded-3xl bg-white shadow-sm">
+                    <div className="w-16 h-16 bg-slate-50 text-slate-300 rounded-full flex items-center justify-center">
+                      <Bookmark size={32} />
+                    </div>
+                    <div>
+                      <p className="text-slate-500 font-bold">No saved notes yet.</p>
+                      <p className="text-xs text-slate-400 font-medium mt-1">Bookmark uploaded files from For You or study center to add them here.</p>
+                    </div>
+                  </div>
+                )}
+              </motion.div>
+            )}
+
+          </AnimatePresence>
         </div>
+
       </main>
 
       <UploadNoteModal 
@@ -217,4 +433,3 @@ export default function LibraryPage() {
     </div>
   );
 }
-
