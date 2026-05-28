@@ -3,8 +3,9 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { db } from '@/lib/firebase';
+import { useAuth } from '@/hooks/useAuth';
+import { updateUnitProgress, getCachedUserProfile } from '@/lib/curriculumData';
 import { doc, getDoc } from 'firebase/firestore';
-import { generateQuizFromText } from '@/lib/gemini';
 import Sidebar from '@/components/Sidebar';
 import { 
   ArrowLeft, 
@@ -29,9 +30,12 @@ interface Question {
 }
 
 function QuizContent() {
+  const { user } = useAuth();
   const searchParams = useSearchParams();
   const noteId = searchParams.get('noteId');
   const queryTopic = searchParams.get('topic');
+  const subjectId = searchParams.get('subjectId');
+  const unitId = searchParams.get('unitId');
   const router = useRouter();
 
   const [loadingNote, setLoadingNote] = useState(false);
@@ -97,15 +101,23 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
     setUserAnswers([]);
 
     try {
-      const generatedQuestions = await generateQuizFromText(rawText);
+      const res = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'quiz', text: rawText })
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+
+      const generatedQuestions = data.result;
       if (Array.isArray(generatedQuestions)) {
         setQuestions(generatedQuestions);
       } else {
         throw new Error("Invalid format returned by AI.");
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error generating quiz:", error);
-      alert("Failed to generate quiz questions. Please check if your Gemini API key in .env.local is valid.");
+      alert(error.message || "Failed to generate quiz questions. Please try again.");
     } finally {
       setGenerating(false);
     }
@@ -137,6 +149,10 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
       setIsAnswered(false);
     } else {
       setQuizFinished(true);
+      if (user && subjectId && unitId) {
+        const { branch, semester } = getCachedUserProfile(user.uid);
+        updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'quiz', score);
+      }
     }
   };
 

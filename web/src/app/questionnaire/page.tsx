@@ -107,7 +107,7 @@ export default function QuestionnairePage() {
             <div className="w-10 h-10 bg-[#1E293B] rounded-lg flex items-center justify-center shadow-md">
               <div className="w-6 h-6 bg-white rounded" />
             </div>
-            <span className="text-2xl font-bold text-[#1E293B]">NotesHub</span>
+            <span className="text-2xl font-bold text-[#1E293B]">Study Hub</span>
           </div>
 
           {/* Step Indicator */}
@@ -372,7 +372,7 @@ export default function QuestionnairePage() {
             transition={{ delay: 0.3 }}
             className="text-center mt-8 text-sm font-medium text-[#94A3B8]"
           >
-            © 2026 NotesHub Inc. Built for students, by students.
+            © 2026 Study Hub Inc. Built for students, by students.
           </motion.div>
         </div>
       </main>

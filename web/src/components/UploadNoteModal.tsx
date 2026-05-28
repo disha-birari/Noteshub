@@ -5,7 +5,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Upload, FileText, Check, AlertCircle, Loader2, Sparkles, HelpCircle } from 'lucide-react';
 import { uploadFile } from '@/lib/storage';
 import { Button } from './ui/button';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 
 interface UploadNoteModalProps {
   isOpen: boolean;
@@ -53,21 +52,22 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
     setStatus('idle');
     try {
       const base64Data = await fileToBase64(file);
-      const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY || "";
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({ model: "gemini-flash-latest" });
-
-      const response = await model.generateContent([
-        {
-          inlineData: {
-            data: base64Data,
-            mimeType: file.type
-          }
+      const response = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
         },
-        "You are an expert document OCR and text extraction engine. Extract the entire text contents from this file perfectly, maintaining paragraph structures, mathematical formulas, code blocks, and syllabus headers. Do not summarize or add commentary. Just return the raw extracted text."
-      ]);
-
-      const extractedText = response.response.text();
+        body: JSON.stringify({
+          type: 'ocr',
+          base64Data,
+          mimeType: file.type
+        })
+      });
+      if (!response.ok) {
+        throw new Error("Failed to process OCR request securely on server");
+      }
+      const data = await response.json();
+      const extractedText = data.result;
       setDescription(extractedText);
       setShowPreview(true);
     } catch (error) {

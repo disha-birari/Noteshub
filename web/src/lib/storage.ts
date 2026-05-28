@@ -22,7 +22,18 @@ export const uploadFile = async (
   bucket: string = 'notes'
 ) => {
   try {
-    const fileExt = file.name.split('.').pop();
+    // 1. Validate MIME type and extension for safety
+    if (!file) throw new Error("No file selected.");
+    const allowedMimeTypes = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'];
+    if (!allowedMimeTypes.includes(file.type)) {
+      throw new Error("Invalid file type. Only PDF documents and PNG/JPEG images are allowed.");
+    }
+    const fileExt = file.name.split('.').pop()?.toLowerCase();
+    const allowedExtensions = ['pdf', 'png', 'jpg', 'jpeg'];
+    if (!fileExt || !allowedExtensions.includes(fileExt)) {
+      throw new Error("Invalid file extension. Allowed extensions are: .pdf, .png, .jpg, .jpeg");
+    }
+
     const fileName = `${metadata.userId}/${Math.random().toString(36).substring(2)}_${Date.now()}.${fileExt}`;
     const filePath = `${fileName}`;
 

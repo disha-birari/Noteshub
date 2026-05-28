@@ -6,12 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
 import { db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
-import { 
-  summarizeText, 
-  generateFlashcardsFromText, 
-  generateQuizFromText 
-} from '@/lib/gemini';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { updateUnitProgress, getCachedUserProfile } from '@/lib/curriculumData';
 import { 
   FileText, 
   Sparkles, 
@@ -50,6 +45,8 @@ function WorkspaceContent() {
   const noteId = searchParams.get('noteId');
   const queryTopic = searchParams.get('topic');
   const initialTab = searchParams.get('tab') || 'summary';
+  const subjectId = searchParams.get('subjectId');
+  const unitId = searchParams.get('unitId');
   const router = useRouter();
   const { user } = useAuth();
 
@@ -182,11 +179,22 @@ I have fully ingested your study material. I am ready to explain concepts, guide
         promptText += "\n\nFormat output as a detailed, comprehensive study summary. Structure it with clear definitions, core explanations, and exam preparation tips.";
       }
 
-      const generatedSummary = await summarizeText(promptText);
-      setSummary(generatedSummary);
-    } catch (error) {
+      const res = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'summary', text: promptText })
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+
+      setSummary(data.result);
+      if (user && subjectId && unitId) {
+        const { branch, semester } = getCachedUserProfile(user.uid);
+        updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'notes');
+      }
+    } catch (error: any) {
       console.error("Error generating summary:", error);
-      setSummary("Failed to generate summary. Please check if your Gemini API key in .env.local is valid.");
+      setSummary(error.message || "Failed to generate summary. Please try again.");
     } finally {
       setGeneratingSummary(false);
     }
@@ -213,15 +221,23 @@ I have fully ingested your study material. I am ready to explain concepts, guide
     setReviewIds([]);
 
     try {
-      const cards = await generateFlashcardsFromText(rawText);
+      const res = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'flashcards', text: rawText })
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+
+      const cards = data.result;
       if (Array.isArray(cards)) {
         setFlashcards(cards);
       } else {
         throw new Error("Invalid format returned by AI.");
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error generating flashcards:", error);
-      alert("Failed to generate flashcards. Please check if your Gemini API key in .env.local is valid.");
+      alert(error.message || "Failed to generate flashcards. Please try again.");
     } finally {
       setGeneratingCards(false);
     }
@@ -250,6 +266,10 @@ I have fully ingested your study material. I am ready to explain concepts, guide
     if (!masteredIds.includes(idx)) {
       setMasteredIds(prev => [...prev, idx]);
     }
+    if (user && subjectId && unitId) {
+      const { branch, semester } = getCachedUserProfile(user.uid);
+      updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'flashcards');
+    }
     handleNextCard();
   };
 
@@ -257,6 +277,10 @@ I have fully ingested your study material. I am ready to explain concepts, guide
     setMasteredIds(prev => prev.filter(i => i !== idx));
     if (!reviewIds.includes(idx)) {
       setReviewIds(prev => [...prev, idx]);
+    }
+    if (user && subjectId && unitId) {
+      const { branch, semester } = getCachedUserProfile(user.uid);
+      updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'flashcards');
     }
     handleNextCard();
   };
@@ -277,15 +301,23 @@ I have fully ingested your study material. I am ready to explain concepts, guide
     setUserAnswersLog([]);
 
     try {
-      const generatedQuestions = await generateQuizFromText(rawText);
+      const res = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'quiz', text: rawText })
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+
+      const generatedQuestions = data.result;
       if (Array.isArray(generatedQuestions)) {
         setQuestions(generatedQuestions);
       } else {
         throw new Error("Invalid format returned by AI.");
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error generating quiz:", error);
-      alert("Failed to generate quiz questions. Please check if your Gemini API key in .env.local is valid.");
+      alert(error.message || "Failed to generate quiz questions. Please try again.");
     } finally {
       setGeneratingQuiz(false);
     }
@@ -317,6 +349,10 @@ I have fully ingested your study material. I am ready to explain concepts, guide
       setIsQuizAnsCheck(false);
     } else {
       setQuizFinished(true);
+      if (user && subjectId && unitId) {
+        const { branch, semester } = getCachedUserProfile(user.uid);
+        updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'quiz', quizScore);
+      }
     }
   };
 
@@ -341,39 +377,33 @@ I have fully ingested your study material. I am ready to explain concepts, guide
     setChatLoading(true);
 
     try {
-      const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY || "";
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({
-        model: "gemini-flash-latest",
-        systemInstruction: `You are an expert, supportive AI study coach. Ground all your explanations, practices, and calculations strictly in the provided Study Material content. 
-        Format your explanations cleanly using clear markdown bold sections, highlights, and conceptual summaries.
-        If the student asks a question unrelated to the study material coordinates, politely remind them that your tutor scope is locked to grounding this specific note.
-        
-        Study Material Content:
-        ${rawText}`
+      const systemInstruction = `You are an expert, supportive AI study coach. Ground all your explanations, practices, and calculations strictly in the provided Study Material content. 
+      Format your explanations cleanly using clear markdown bold sections, highlights, and conceptual summaries.
+      If the student asks a question unrelated to the study material coordinates, politely remind them that your tutor scope is locked to grounding this specific note.
+      
+      Study Material Content:
+      ${rawText}`;
+
+      const res = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'chat',
+          systemInstruction,
+          history: chatMessages.slice(1),
+          message: userMsg
+        })
       });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
 
-      // Format simple history logs
-      const history = chatMessages.slice(1).map(m => ({
-        role: m.role === 'model' ? 'model' as const : 'user' as const,
-        parts: [{ text: m.text }]
-      }));
-
-      const chatSession = model.startChat({
-        history,
-        generationConfig: { maxOutputTokens: 1000 }
-      });
-
-      const result = await chatSession.sendMessage(userMsg);
-      const responseText = await result.response.text();
-
-      setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: responseText }]);
-    } catch (err) {
+      setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: data.result }]);
+    } catch (err: any) {
       console.error("AI Tutor query failed:", err);
       setChatMessages(prev => [...prev, { 
         id: Date.now().toString(), 
         role: 'model', 
-        text: "Sorry, I had trouble contacting my grounding services. Please check your Gemini API key configuration." 
+        text: err.message || "Sorry, I had trouble contacting my grounding services. Please try again." 
       }]);
     } finally {
       setChatLoading(false);

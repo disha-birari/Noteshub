@@ -4,7 +4,6 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
-import { generateFlashcardsFromText } from '@/lib/gemini';
 import Sidebar from '@/components/Sidebar';
 import { 
   ArrowLeft, 
@@ -87,7 +86,21 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
     setReviewIds([]);
 
     try {
-      const cards = await generateFlashcardsFromText(rawText);
+      const response = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          type: 'flashcards',
+          text: rawText
+        })
+      });
+      if (!response.ok) {
+        throw new Error("Failed to generate flashcards via secure API route");
+      }
+      const data = await response.json();
+      const cards = data.result;
       if (Array.isArray(cards)) {
         setFlashcards(cards);
       } else {

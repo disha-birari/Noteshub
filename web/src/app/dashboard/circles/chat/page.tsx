@@ -32,11 +32,11 @@ import {
   query, 
   where,
   orderBy, 
+  limit,
   onSnapshot, 
   serverTimestamp 
 } from 'firebase/firestore';
 import { formatDistanceToNow } from 'date-fns';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 
 function CircleChatContent() {
   const searchParams = useSearchParams();
@@ -49,6 +49,7 @@ function CircleChatContent() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [messageLimit, setMessageLimit] = useState(40);
 
   // Live Typing States
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
@@ -86,14 +87,15 @@ function CircleChatContent() {
     };
     fetchCircle();
 
-    // Listen for messages
+    // Listen for messages (paginated descending, reversed on load)
     const q = query(
       collection(db, 'circles', id as string, 'messages'),
-      orderBy('createdAt', 'asc')
+      orderBy('createdAt', 'desc'),
+      limit(messageLimit)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+      const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any })).reverse();
       setMessages(docs);
       setLoading(false);
     });
@@ -115,7 +117,7 @@ function CircleChatContent() {
       unsubscribe();
       unsubscribeTyping();
     };
-  }, [id, user, router]);
+  }, [id, user, router, messageLimit]);
 
   // Typing state emitter
   const handleInputChange = (val: string) => {
@@ -229,23 +231,29 @@ function CircleChatContent() {
         .map(m => `${m.senderName}: ${m.text}`)
         .join('\n');
 
-      const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY || "";
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({ model: "gemini-flash-latest" });
+      const res = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'catch-up', text: logs })
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
 
-      const prompt = `You are a study group summary bot. Given the following chat log between students in their study circle, provide a concise, high-impact 5-second bulleted summary (exactly 3-4 bullet points) to help a student "catch up" on the revision discussion and any files/notes shared. Use bold text for key keywords.
-      
-      Study chat logs:
-      ${logs}`;
-
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      setSummaryText(response.text());
-    } catch (err) {
+      setSummaryText(data.result);
+    } catch (err: any) {
       console.error("AI Summary failed:", err);
-      setSummaryText("Failed to generate study summary. Please check your Gemini API key.");
+      setSummaryText(err.message || "Failed to generate study summary. Please try again.");
     } finally {
       setIsSummarizing(false);
+    }
+  };
+
+  // Safe view shared note URL wrapper (prevents DOM XSS injection)
+  const handleOpenNoteUrl = (url: string) => {
+    if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
+      window.open(url, '_blank');
+    } else {
+      alert("Security alert: Attempted to open an invalid or insecure URL protocol.");
     }
   };
 
@@ -303,6 +311,17 @@ function CircleChatContent() {
           ref={scrollRef}
           className="flex-1 overflow-y-auto p-4 lg:p-8 space-y-4 lg:space-y-6 bg-slate-50/50"
         >
+          {messages.length >= messageLimit && (
+            <div className="flex justify-center pb-4">
+              <button 
+                type="button"
+                onClick={() => setMessageLimit(prev => prev + 40)}
+                className="px-4 py-2 bg-white hover:bg-slate-50 border border-[#E2E8F0] rounded-xl text-[10px] font-black text-slate-500 uppercase tracking-widest cursor-pointer shadow-sm transition-all"
+              >
+                Load older messages
+              </button>
+            </div>
+          )}
           {messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center opacity-40">
               <div className="w-16 h-16 bg-slate-200 rounded-3xl flex items-center justify-center mb-4">
@@ -345,7 +364,7 @@ function CircleChatContent() {
                             </div>
                           </div>
                           <button
-                            onClick={() => window.open(msg.noteUrl, '_blank')}
+                            onClick={() => handleOpenNoteUrl(msg.noteUrl)}
                             className="w-full h-10 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-all"
                           >
                             View Note <ChevronRight size={14} />

@@ -4,7 +4,6 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
-import { summarizeText } from '@/lib/gemini';
 import Sidebar from '@/components/Sidebar';
 import { 
   FileText, 
@@ -91,8 +90,21 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
         promptText += "\n\nFormat output as a detailed, comprehensive study summary. Structure it with clear definitions, core explanations, and exam preparation tips.";
       }
 
-      const generatedSummary = await summarizeText(promptText);
-      setSummary(generatedSummary);
+      const response = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          type: 'summary',
+          text: promptText
+        })
+      });
+      if (!response.ok) {
+        throw new Error("Failed to generate summary via secure API route");
+      }
+      const data = await response.json();
+      setSummary(data.result);
     } catch (error) {
       console.error("Error generating summary:", error);
       setSummary("Failed to generate summary. Please check if your Gemini API key in .env.local is valid and configured.");

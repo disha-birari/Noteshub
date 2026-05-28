@@ -4,7 +4,6 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Send, Sparkles, User, Bot, Loader2, BookOpen, Trash2 } from 'lucide-react';
 import Sidebar from '@/components/Sidebar';
-import { chatWithAI } from '@/lib/gemini';
 import { useAuth } from '@/hooks/useAuth';
 
 export default function AIPage() {
@@ -30,8 +29,22 @@ export default function AIPage() {
     setLoading(true);
 
     try {
-      const response = await chatWithAI(messages, input);
-      setMessages(prev => [...prev, { role: 'model', parts: response }]);
+      const res = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          type: 'chat',
+          message: input,
+          history: messages.map(m => ({ role: m.role, text: m.parts }))
+        })
+      });
+      if (!res.ok) {
+        throw new Error("Failed to communicate with AI");
+      }
+      const data = await res.json();
+      setMessages(prev => [...prev, { role: 'model', parts: data.result }]);
     } catch (error: any) {
       setMessages(prev => [...prev, { role: 'model', parts: "I'm sorry, I encountered an error. Please make sure your Gemini API key is configured correctly." }]);
     } finally {

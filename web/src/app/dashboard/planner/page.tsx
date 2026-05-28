@@ -5,7 +5,6 @@ import Sidebar from '@/components/Sidebar';
 import { useAuth } from '@/hooks/useAuth';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, setDoc, doc as firestoreDoc, collection, onSnapshot, query } from 'firebase/firestore';
-import { generateStudyPlan } from '@/lib/gemini';
 import { 
   CalendarRange, 
   Sparkles, 
@@ -102,12 +101,24 @@ export default function PlannerPage() {
 
     setGenerating(true);
     try {
-      const generatedPlan = await generateStudyPlan(
-        subject,
-        daysRemaining,
-        userData.branch || 'cse',
-        userData.semester || '1'
-      );
+      const response = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          type: 'planner',
+          subject,
+          daysRemaining,
+          branch: userData.branch || 'cse',
+          semester: userData.semester || '1'
+        })
+      });
+      if (!response.ok) {
+        throw new Error("Failed to generate study plan via secure API route");
+      }
+      const data = await response.json();
+      const generatedPlan = data.result;
 
       if (Array.isArray(generatedPlan)) {
         const planDocRef = doc(db, 'users', user.uid, 'studyPlans', subject);

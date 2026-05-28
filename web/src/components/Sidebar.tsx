@@ -77,7 +77,7 @@ const Sidebar = () => {
             <div className="w-8 h-8 bg-[#1E293B] rounded-lg flex items-center justify-center transform rotate-45">
                <div className="w-4 h-4 bg-white/20 rounded-full" />
             </div>
-            <span className="text-xl font-bold text-[#1E293B]">Notes Hub</span>
+            <span className="text-xl font-bold text-[#1E293B]">Study Hub</span>
           </div>
           {/* Close button on mobile */}
           <button 

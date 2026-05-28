@@ -1,0 +1,528 @@
+export interface CachedProfile {
+  branch: string;
+  semester: string;
+}
+
+export interface Unit {
+  id: string;
+  name: string;
+  confidence: number; // 0 to 100
+  quizzesTaken: number;
+  bestQuizScore: number; // 0 to 5
+  blueprintsGenerated: number;
+  notesReviewed: boolean;
+  flashcardsReviewed: boolean;
+}
+
+export interface Subject {
+  id: string;
+  name: string;
+  code: string;
+  progress: number; // Average of unit confidence
+  units: Unit[];
+}
+
+export interface BranchCurriculum {
+  [semester: string]: Subject[];
+}
+
+export interface CurriculumDatabase {
+  [branch: string]: BranchCurriculum;
+}
+
+// Generate 5 default units for any subject name
+const generateDefaultUnits = (subjectName: string, subjectId: string): Unit[] => {
+  const defaultUnitNames = [
+    "Introduction and Core Foundations",
+    "Key Principles and Architectural Design",
+    "Advanced Methodologies and Analysis",
+    "Practical Implementations and Case Studies",
+    "Future Trends, Standards and Ethics"
+  ];
+  return defaultUnitNames.map((name, index) => ({
+    id: `${subjectId}_unit_${index + 1}`,
+    name: `Unit ${index + 1}: ${name}`,
+    confidence: 0,
+    quizzesTaken: 0,
+    bestQuizScore: 0,
+    blueprintsGenerated: 0,
+    notesReviewed: false,
+    flashcardsReviewed: false
+  }));
+};
+
+export const DEFAULT_CURRICULUM: CurriculumDatabase = {
+  cse: {
+    "1": [
+      { id: "cse_1_math", name: "Engineering Mathematics I", code: "MAS101", progress: 0, units: [] },
+      { id: "cse_1_prog", name: "Computer Programming in C", code: "CSE101", progress: 0, units: [] },
+      { id: "cse_1_phys", name: "Engineering Physics", code: "PHY101", progress: 0, units: [] },
+      { id: "cse_1_electrical", name: "Basic Electrical Engineering", code: "ELE101", progress: 0, units: [] }
+    ],
+    "2": [
+      { id: "cse_2_math", name: "Engineering Mathematics II", code: "MAS102", progress: 0, units: [] },
+      { id: "cse_2_ds", name: "Data Structures & Algorithms", code: "CSE102", progress: 0, units: [] },
+      { id: "cse_2_chem", name: "Engineering Chemistry", code: "CHM101", progress: 0, units: [] },
+      { id: "cse_2_electronics", name: "Basic Electronics", code: "ECE101", progress: 0, units: [] }
+    ],
+    "3": [
+      { id: "cse_3_discrete", name: "Discrete Mathematics", code: "MAS201", progress: 0, units: [] },
+      { id: "cse_3_oop", name: "Object Oriented Programming (Java)", code: "CSE201", progress: 0, units: [] },
+      { id: "cse_3_dld", name: "Digital Logic Design", code: "ECE201", progress: 0, units: [] },
+      { id: "cse_3_co", name: "Computer Organization & Architecture", code: "CSE202", progress: 0, units: [] }
+    ],
+    "4": [
+      { id: "cse_4_algo", name: "Design & Analysis of Algorithms", code: "CSE203", progress: 0, units: [] },
+      { id: "cse_4_os", name: "Operating Systems", code: "CSE204", progress: 0, units: [] },
+      { id: "cse_4_dbms", name: "Database Management Systems", code: "CSE205", progress: 0, units: [] },
+      { id: "cse_4_toc", name: "Formal Languages & Automata Theory", code: "CSE206", progress: 0, units: [] }
+    ],
+    "5": [
+      { id: "cse_5_networks", name: "Computer Networks", code: "CSE301", progress: 0, units: [] },
+      { id: "cse_5_se", name: "Software Engineering", code: "CSE302", progress: 0, units: [] },
+      { id: "cse_5_mp", name: "Microprocessors & Interface", code: "ECE301", progress: 0, units: [] },
+      { id: "cse_5_cd", name: "Compiler Design", code: "CSE303", progress: 0, units: [] }
+    ],
+    "6": [
+      { id: "cse_6_ai", name: "Artificial Intelligence", code: "CSE304", progress: 0, units: [] },
+      { id: "cse_6_web", name: "Web Technologies", code: "CSE305", progress: 0, units: [] },
+      { id: "cse_6_cnns", name: "Neural Networks & Deep Learning", code: "CSE306", progress: 0, units: [] },
+      { id: "cse_6_testing", name: "Software Testing & QA", code: "CSE307", progress: 0, units: [] }
+    ],
+    "7": [
+      { id: "cse_7_cloud", name: "Cloud Computing & Systems", code: "CSE401", progress: 0, units: [] },
+      { id: "cse_7_security", name: "Cryptography & Network Security", code: "CSE402", progress: 0, units: [] },
+      { id: "cse_7_ml", name: "Machine Learning", code: "CSE403", progress: 0, units: [] },
+      { id: "cse_7_distributed", name: "Distributed Systems", code: "CSE404", progress: 0, units: [] }
+    ],
+    "8": [
+      { id: "cse_8_bigdata", name: "Big Data Analytics", code: "CSE405", progress: 0, units: [] },
+      { id: "cse_8_cyber", name: "Cyber Security & Forensic Laws", code: "CSE406", progress: 0, units: [] },
+      { id: "cse_8_capstone", name: "Major Project Phase II", code: "CSE407", progress: 0, units: [] }
+    ]
+  },
+  ee: {
+    "1": [
+      { id: "ee_1_math", name: "Engineering Mathematics I", code: "MAS101", progress: 0, units: [] },
+      { id: "ee_1_prog", name: "Computer Programming in C", code: "CSE101", progress: 0, units: [] },
+      { id: "ee_1_phys", name: "Engineering Physics", code: "PHY101", progress: 0, units: [] },
+      { id: "ee_1_electrical", name: "Basic Electrical Engineering", code: "ELE101", progress: 0, units: [] }
+    ],
+    "2": [
+      { id: "ee_2_math", name: "Engineering Mathematics II", code: "MAS102", progress: 0, units: [] },
+      { id: "ee_2_chem", name: "Engineering Chemistry", code: "CHM101", progress: 0, units: [] },
+      { id: "ee_2_graphics", name: "Engineering Graphics", code: "ME101", progress: 0, units: [] },
+      { id: "ee_2_electronics", name: "Basic Electronics", code: "ECE101", progress: 0, units: [] }
+    ],
+    "3": [
+      { id: "ee_3_circuits", name: "Circuit Theory & Networks", code: "EE201", progress: 0, units: [] },
+      { id: "ee_3_machines1", name: "Electrical Machines I", code: "EE202", progress: 0, units: [] },
+      { id: "ee_3_analog", name: "Analog Electronics", code: "ECE202", progress: 0, units: [] },
+      { id: "ee_3_em", name: "Electromagnetic Field Theory", code: "EE203", progress: 0, units: [] }
+    ],
+    "4": [
+      { id: "ee_4_machines2", name: "Electrical Machines II", code: "EE204", progress: 0, units: [] },
+      { id: "ee_4_power1", name: "Power Systems I", code: "EE205", progress: 0, units: [] },
+      { id: "ee_4_control", name: "Control Systems", code: "EE206", progress: 0, units: [] },
+      { id: "ee_4_digital", name: "Digital Electronics", code: "ECE203", progress: 0, units: [] }
+    ],
+    "5": [
+      { id: "ee_5_power2", name: "Power Systems II", code: "EE301", progress: 0, units: [] },
+      { id: "ee_5_pe", name: "Power Electronics", code: "EE302", progress: 0, units: [] },
+      { id: "ee_5_micro", name: "Microprocessors & Systems", code: "ECE302", progress: 0, units: [] },
+      { id: "ee_5_meas", name: "Electrical Measurements & Instrumentation", code: "EE303", progress: 0, units: [] }
+    ],
+    "6": [
+      { id: "ee_6_switch", name: "Switchgear & Protection", code: "EE304", progress: 0, units: [] },
+      { id: "ee_6_drives", name: "Electrical Drives", code: "EE305", progress: 0, units: [] },
+      { id: "ee_6_signals", name: "Signals & Systems", code: "EE306", progress: 0, units: [] },
+      { id: "ee_6_renew", name: "Renewable Energy Sources", code: "EE307", progress: 0, units: [] }
+    ],
+    "7": [
+      { id: "ee_7_hv", name: "High Voltage Engineering", code: "EE401", progress: 0, units: [] },
+      { id: "ee_7_util", name: "Utilisation of Electrical Energy", code: "EE402", progress: 0, units: [] },
+      { id: "ee_7_dsp", name: "Digital Signal Processing", code: "EE403", progress: 0, units: [] },
+      { id: "ee_7_smart", name: "Smart Grid Systems", code: "EE404", progress: 0, units: [] }
+    ],
+    "8": [
+      { id: "ee_8_psoc", name: "Power System Operation & Control", code: "EE405", progress: 0, units: [] },
+      { id: "ee_8_industrial", name: "Industrial Electrical Systems", code: "EE406", progress: 0, units: [] },
+      { id: "ee_8_project", name: "Major Project & Seminar", code: "EE407", progress: 0, units: [] }
+    ]
+  },
+  me: {
+    "1": [
+      { id: "me_1_math", name: "Engineering Mathematics I", code: "MAS101", progress: 0, units: [] },
+      { id: "me_1_prog", name: "Computer Programming in C", code: "CSE101", progress: 0, units: [] },
+      { id: "me_1_phys", name: "Engineering Physics", code: "PHY101", progress: 0, units: [] },
+      { id: "me_1_electrical", name: "Basic Electrical Engineering", code: "ELE101", progress: 0, units: [] }
+    ],
+    "2": [
+      { id: "me_2_math", name: "Engineering Mathematics II", code: "MAS102", progress: 0, units: [] },
+      { id: "me_2_chem", name: "Engineering Chemistry", code: "CHM101", progress: 0, units: [] },
+      { id: "me_2_graphics", name: "Engineering Graphics & Drawing", code: "ME101", progress: 0, units: [] },
+      { id: "me_2_mechanics", name: "Engineering Mechanics", code: "ME102", progress: 0, units: [] }
+    ],
+    "3": [
+      { id: "me_3_thermo", name: "Thermodynamics", code: "ME201", progress: 0, units: [] },
+      { id: "me_3_som", name: "Strength of Materials", code: "ME202", progress: 0, units: [] },
+      { id: "me_3_fluid", name: "Fluid Mechanics", code: "ME203", progress: 0, units: [] },
+      { id: "me_3_material", name: "Material Science & Metallurgy", code: "ME204", progress: 0, units: [] }
+    ],
+    "4": [
+      { id: "me_4_applied_thermo", name: "Applied Thermodynamics", code: "ME205", progress: 0, units: [] },
+      { id: "me_4_tom", name: "Theory of Machines", code: "ME206", progress: 0, units: [] },
+      { id: "me_4_fluid_mach", name: "Fluid Machinery", code: "ME207", progress: 0, units: [] },
+      { id: "me_4_mfg_tech", name: "Manufacturing Technology", code: "ME208", progress: 0, units: [] }
+    ],
+    "5": [
+      { id: "me_5_hmt", name: "Heat & Mass Transfer", code: "ME301", progress: 0, units: [] },
+      { id: "me_5_design1", name: "Design of Machine Elements", code: "ME302", progress: 0, units: [] },
+      { id: "me_5_dom", name: "Dynamics of Machinery", code: "ME303", progress: 0, units: [] },
+      { id: "me_5_metrology", name: "Metrology & Quality Control", code: "ME304", progress: 0, units: [] }
+    ],
+    "6": [
+      { id: "me_6_rac", name: "Refrigeration & Air Conditioning", code: "ME305", progress: 0, units: [] },
+      { id: "me_6_cadcam", name: "CAD/CAM", code: "ME306", progress: 0, units: [] },
+      { id: "me_6_vibrations", name: "Mechanical Vibrations", code: "ME307", progress: 0, units: [] },
+      { id: "me_6_or", name: "Operations Research", code: "ME308", progress: 0, units: [] }
+    ],
+    "7": [
+      { id: "me_7_auto", name: "Automobile Engineering", code: "ME401", progress: 0, units: [] },
+      { id: "me_7_fea", name: "Finite Element Analysis", code: "ME402", progress: 0, units: [] },
+      { id: "me_7_mechatronics", name: "Mechatronics Systems", code: "ME403", progress: 0, units: [] },
+      { id: "me_7_powerplant", name: "Power Plant Engineering", code: "ME404", progress: 0, units: [] }
+    ],
+    "8": [
+      { id: "me_8_ie", name: "Industrial Engineering", code: "ME405", progress: 0, units: [] },
+      { id: "me_8_scm", name: "Supply Chain Management", code: "ME406", progress: 0, units: [] },
+      { id: "me_8_project", name: "Capstone Project Phase II", code: "ME407", progress: 0, units: [] }
+    ]
+  },
+  civil: {
+    "1": [
+      { id: "cv_1_math", name: "Engineering Mathematics I", code: "MAS101", progress: 0, units: [] },
+      { id: "cv_1_prog", name: "Computer Programming in C", code: "CSE101", progress: 0, units: [] },
+      { id: "cv_1_phys", name: "Engineering Physics", code: "PHY101", progress: 0, units: [] },
+      { id: "cv_1_electrical", name: "Basic Electrical Engineering", code: "ELE101", progress: 0, units: [] }
+    ],
+    "2": [
+      { id: "cv_2_math", name: "Engineering Mathematics II", code: "MAS102", progress: 0, units: [] },
+      { id: "cv_2_chem", name: "Engineering Chemistry", code: "CHM101", progress: 0, units: [] },
+      { id: "cv_2_graphics", name: "Engineering Graphics & Drawing", code: "ME101", progress: 0, units: [] },
+      { id: "cv_2_mechanics", name: "Engineering Mechanics", code: "ME102", progress: 0, units: [] }
+    ],
+    "3": [
+      { id: "cv_3_survey", name: "Surveying", code: "CV201", progress: 0, units: [] },
+      { id: "cv_3_solid", name: "Solid Mechanics", code: "CV202", progress: 0, units: [] },
+      { id: "cv_3_fluid", name: "Fluid Mechanics", code: "CV203", progress: 0, units: [] },
+      { id: "cv_3_geology", name: "Engineering Geology", code: "CV204", progress: 0, units: [] }
+    ],
+    "4": [
+      { id: "cv_4_structural1", name: "Structural Analysis I", code: "CV205", progress: 0, units: [] },
+      { id: "cv_4_concrete", name: "Concrete Technology", code: "CV206", progress: 0, units: [] },
+      { id: "cv_4_water", name: "Water Resources Engineering", code: "CV207", progress: 0, units: [] },
+      { id: "cv_4_soil", name: "Soil Mechanics", code: "CV208", progress: 0, units: [] }
+    ],
+    "5": [
+      { id: "cv_5_structural2", name: "Structural Analysis II", code: "CV301", progress: 0, units: [] },
+      { id: "cv_5_rcd", name: "Design of RC Structures", code: "CV302", progress: 0, units: [] },
+      { id: "cv_5_trans1", name: "Transportation Engineering I", code: "CV303", progress: 0, units: [] },
+      { id: "cv_5_env1", name: "Environmental Engineering I", code: "CV304", progress: 0, units: [] }
+    ],
+    "6": [
+      { id: "cv_6_steel", name: "Design of Steel Structures", code: "CV305", progress: 0, units: [] },
+      { id: "cv_6_foundation", name: "Foundation Engineering", code: "CV306", progress: 0, units: [] },
+      { id: "cv_6_trans2", name: "Transportation Engineering II", code: "CV307", progress: 0, units: [] },
+      { id: "cv_6_env2", name: "Environmental Engineering II", code: "CV308", progress: 0, units: [] }
+    ],
+    "7": [
+      { id: "cv_7_estimation", name: "Estimation & Costing", code: "CV401", progress: 0, units: [] },
+      { id: "cv_7_const_mgmt", name: "Construction Management", code: "CV402", progress: 0, units: [] },
+      { id: "cv_7_irrigation", name: "Hydrology & Irrigation", code: "CV403", progress: 0, units: [] },
+      { id: "cv_7_prestressed", name: "Prestressed Concrete", code: "CV404", progress: 0, units: [] }
+    ],
+    "8": [
+      { id: "cv_8_earthquake", name: "Earthquake Resistant Design", code: "CV405", progress: 0, units: [] },
+      { id: "cv_8_pavement", name: "Pavement Design", code: "CV406", progress: 0, units: [] },
+      { id: "cv_8_project", name: "Major Project Work", code: "CV407", progress: 0, units: [] }
+    ]
+  },
+  chemical: {
+    "1": [
+      { id: "ch_1_math", name: "Engineering Mathematics I", code: "MAS101", progress: 0, units: [] },
+      { id: "ch_1_prog", name: "Computer Programming in C", code: "CSE101", progress: 0, units: [] },
+      { id: "ch_1_phys", name: "Engineering Physics", code: "PHY101", progress: 0, units: [] },
+      { id: "ch_1_electrical", name: "Basic Electrical Engineering", code: "ELE101", progress: 0, units: [] }
+    ],
+    "2": [
+      { id: "ch_2_math", name: "Engineering Mathematics II", code: "MAS102", progress: 0, units: [] },
+      { id: "ch_2_chem", name: "Engineering Chemistry", code: "CHM101", progress: 0, units: [] },
+      { id: "ch_2_graphics", name: "Engineering Graphics", code: "ME101", progress: 0, units: [] },
+      { id: "ch_2_mechanics", name: "Engineering Mechanics", code: "ME102", progress: 0, units: [] }
+    ],
+    "3": [
+      { id: "ch_3_calculations", name: "Chemical Process Calculations", code: "CH201", progress: 0, units: [] },
+      { id: "ch_3_fluid", name: "Fluid Flow Operations", code: "CH202", progress: 0, units: [] },
+      { id: "ch_3_mechanical", name: "Mechanical Operations", code: "CH203", progress: 0, units: [] },
+      { id: "ch_3_physical", name: "Physical Chemistry", code: "CHM201", progress: 0, units: [] }
+    ],
+    "4": [
+      { id: "ch_4_heat", name: "Heat Transfer Operations", code: "CH204", progress: 0, units: [] },
+      { id: "ch_4_thermo1", name: "Chemical Engineering Thermodynamics I", code: "CH205", progress: 0, units: [] },
+      { id: "ch_4_instrument", name: "Process Instrumentation", code: "CH206", progress: 0, units: [] },
+      { id: "ch_4_organic", name: "Organic Chemistry", code: "CHM202", progress: 0, units: [] }
+    ],
+    "5": [
+      { id: "ch_5_mass1", name: "Mass Transfer Operations I", code: "CH301", progress: 0, units: [] },
+      { id: "ch_5_cre1", name: "Chemical Reaction Engineering I", code: "CH302", progress: 0, units: [] },
+      { id: "ch_5_thermo2", name: "Chemical Engineering Thermodynamics II", code: "CH303", progress: 0, units: [] },
+      { id: "ch_5_materials", name: "Material Science", code: "ME309", progress: 0, units: [] }
+    ],
+    "6": [
+      { id: "ch_6_mass2", name: "Mass Transfer Operations II", code: "CH304", progress: 0, units: [] },
+      { id: "ch_6_cre2", name: "Chemical Reaction Engineering II", code: "CH305", progress: 0, units: [] },
+      { id: "ch_6_dynamics", name: "Process Dynamics & Control", code: "CH306", progress: 0, units: [] },
+      { id: "ch_6_design", name: "Plant Design & Economics", code: "CH307", progress: 0, units: [] }
+    ],
+    "7": [
+      { id: "ch_7_transport", name: "Transport Phenomena", code: "CH401", progress: 0, units: [] },
+      { id: "ch_7_simulation", name: "Process Simulation", code: "CH402", progress: 0, units: [] },
+      { id: "ch_7_pollution", name: "Environmental Pollution Control", code: "CH403", progress: 0, units: [] },
+      { id: "ch_7_safety", name: "Safety & Hazard Management", code: "CH404", progress: 0, units: [] }
+    ],
+    "8": [
+      { id: "ch_8_petro", name: "Petrochemical Technology", code: "CH405", progress: 0, units: [] },
+      { id: "ch_8_polymer", name: "Polymer Technology", code: "CH406", progress: 0, units: [] },
+      { id: "ch_8_project", name: "Major Project & Seminar", code: "CH407", progress: 0, units: [] }
+    ]
+  }
+};
+
+// Local storage key helper
+const getStorageKey = (userId: string, branch: string, semester: string) => {
+  const normBranch = (branch || 'cse').toLowerCase();
+  const normSem = semester || '1';
+  return `curriculum_progress_${userId}_${normBranch}_${normSem}`;
+};
+
+/**
+ * Loads the curriculum progress from LocalStorage.
+ * Initializes default subjects if no progress is cached.
+ */
+export const getCurriculumProgress = (userId: string, branch: string, semester: string): Subject[] => {
+  if (typeof window === 'undefined') return [];
+
+  const normBranch = (branch || 'cse').toLowerCase();
+  const normSem = semester || '1';
+  const storageKey = getStorageKey(userId, normBranch, normSem);
+
+  try {
+    const cachedData = localStorage.getItem(storageKey);
+    if (cachedData) {
+      const parsed = JSON.parse(cachedData) as Subject[];
+      // Make sure units are initialized
+      let updated = false;
+      const verified = parsed.map(subject => {
+        if (!subject.units || subject.units.length === 0) {
+          subject.units = generateDefaultUnits(subject.name, subject.id);
+          subject.progress = 0;
+          updated = true;
+        }
+        return subject;
+      });
+
+      if (updated) {
+        localStorage.setItem(storageKey, JSON.stringify(verified));
+      }
+      return verified;
+    }
+  } catch (error) {
+    console.error("Error reading curriculum progress from localStorage:", error);
+  }
+
+  // Generate default if not found
+  const branchData = DEFAULT_CURRICULUM[normBranch] || DEFAULT_CURRICULUM.cse;
+  const subjects = branchData[normSem] || branchData["1"] || [];
+
+  const initializedSubjects = subjects.map(subject => {
+    const units = generateDefaultUnits(subject.name, subject.id);
+    return {
+      ...subject,
+      progress: 0,
+      units
+    };
+  });
+
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(initializedSubjects));
+  } catch (error) {
+    console.error("Error saving initialized curriculum progress:", error);
+  }
+
+  return initializedSubjects;
+};
+
+/**
+ * Recalculates unit confidence based on completed activities:
+ * - Notes Reviewed: +20% (max 20%)
+ * - Flashcards Reviewed: +20% (max 20%)
+ * - Exam Blueprint Generated: +20% (max 20%)
+ * - Practice Quiz Score: score (0 to 5) scales up to 40% (i.e., (score / 5) * 40%)
+ */
+export const calculateUnitConfidence = (unit: Unit): number => {
+  let notesScore = unit.notesReviewed ? 20 : 0;
+  let flashcardsScore = unit.flashcardsReviewed ? 20 : 0;
+  let blueprintScore = unit.blueprintsGenerated > 0 ? 20 : 0;
+  let quizScore = (unit.bestQuizScore / 5) * 40;
+
+  const total = notesScore + flashcardsScore + blueprintScore + quizScore;
+  return Math.min(100, Math.max(0, Math.round(total)));
+};
+
+/**
+ * Updates progress metrics for a specific unit in the student's curriculum.
+ */
+export const updateUnitProgress = (
+  userId: string,
+  branch: string,
+  semester: string,
+  subjectId: string,
+  unitId: string,
+  activityType: 'quiz' | 'blueprint' | 'flashcards' | 'notes',
+  quizScore?: number
+): Subject[] => {
+  if (typeof window === 'undefined') return [];
+
+  const normBranch = (branch || 'cse').toLowerCase();
+  const normSem = semester || '1';
+  const subjects = getCurriculumProgress(userId, normBranch, normSem);
+  const storageKey = getStorageKey(userId, normBranch, normSem);
+
+  const updatedSubjects = subjects.map(subject => {
+    if (subject.id === subjectId) {
+      const updatedUnits = subject.units.map(unit => {
+        if (unit.id === unitId) {
+          const updatedUnit = { ...unit };
+
+          if (activityType === 'notes') {
+            updatedUnit.notesReviewed = true;
+          } else if (activityType === 'flashcards') {
+            updatedUnit.flashcardsReviewed = true;
+          } else if (activityType === 'blueprint') {
+            updatedUnit.blueprintsGenerated += 1;
+          } else if (activityType === 'quiz' && quizScore !== undefined) {
+            updatedUnit.quizzesTaken += 1;
+            if (quizScore > updatedUnit.bestQuizScore) {
+              updatedUnit.bestQuizScore = quizScore;
+            }
+          }
+
+          updatedUnit.confidence = calculateUnitConfidence(updatedUnit);
+          return updatedUnit;
+        }
+        return unit;
+      });
+
+      // Recalculate average progress for subject
+      const totalConfidence = updatedUnits.reduce((sum, u) => sum + u.confidence, 0);
+      const averageProgress = updatedUnits.length > 0 ? Math.round(totalConfidence / updatedUnits.length) : 0;
+
+      return {
+        ...subject,
+        units: updatedUnits,
+        progress: averageProgress
+      };
+    }
+    return subject;
+  });
+
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(updatedSubjects));
+  } catch (error) {
+    console.error("Error saving updated curriculum progress:", error);
+  }
+
+  // Update study streak / active metrics
+  updateActivityStats(userId);
+
+  return updatedSubjects;
+};
+
+/**
+ * Helper to update user study stats in local storage for the dashboard cards.
+ */
+export const updateActivityStats = (userId: string) => {
+  if (typeof window === 'undefined') return;
+
+  const key = `user_study_stats_${userId}`;
+  try {
+    const statsStr = localStorage.getItem(key);
+    let stats = statsStr ? JSON.parse(statsStr) : {
+      streak: 1,
+      lastActive: new Date().toDateString(),
+      totalQuizzes: 0,
+      blueprintsCount: 0
+    };
+
+    const today = new Date().toDateString();
+    if (stats.lastActive !== today) {
+      const yesterday = new Date();
+      yesterday.setDate(yesterday.getDate() - 1);
+      if (stats.lastActive === yesterday.toDateString()) {
+        stats.streak += 1;
+      } else {
+        stats.streak = 1; // Reset streak
+      }
+      stats.lastActive = today;
+    }
+
+    localStorage.setItem(key, JSON.stringify(stats));
+  } catch (err) {
+    console.error("Error updating activity stats:", err);
+  }
+};
+
+/**
+ * Caches user profile for easy cross-page parameter retrievals.
+ */
+export const cacheUserProfile = (userId: string, branch: string, semester: string) => {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(`user_profile_${userId}`, JSON.stringify({ branch, semester }));
+  } catch (err) {
+    console.error("Error caching profile:", err);
+  }
+};
+
+/**
+ * Gets cached user profile.
+ */
+export const getCachedUserProfile = (userId: string): CachedProfile => {
+  if (typeof window === 'undefined') return { branch: 'cse', semester: '1' };
+  try {
+    const val = localStorage.getItem(`user_profile_${userId}`);
+    if (val) return JSON.parse(val);
+  } catch (err) {
+    console.error("Error reading cached profile:", err);
+  }
+  return { branch: 'cse', semester: '1' };
+};
+
+/**
+ * Resets progress.
+ */
+export const resetCurriculumProgress = (userId: string, branch: string, semester: string): Subject[] => {
+  if (typeof window === 'undefined') return [];
+  const normBranch = (branch || 'cse').toLowerCase();
+  const normSem = semester || '1';
+  const storageKey = getStorageKey(userId, normBranch, normSem);
+
+  try {
+    localStorage.removeItem(storageKey);
+  } catch (error) {
+    console.error("Error removing curriculum progress:", error);
+  }
+
+  return getCurriculumProgress(userId, normBranch, normSem);
+};

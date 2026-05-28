@@ -1,18 +1,243 @@
-rules_version='2'
+rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Models
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: userId (matches user's authentication UID)
+    // Fields:
+    //   - branch: string (required) - e.g., 'cse', 'civil', 'chemical', 'ee', 'me'
+    //   - semester: string (required) - e.g., '1' to '8'
+    //   - year: string (required) - e.g., '1' to '4'
+    //   - onboardingCompleted: boolean (required)
+    //   - updatedAt: string (required) - ISO-8601 string
+    //
+    // Collection: users/{userId}/bookmarks
+    // Document ID: noteId (matches bookmarked note's document ID)
+    // Fields:
+    //   - [inherits all fields from notes, bookmarkedAt: timestamp (required)]
+    //
+    // Collection: notes
+    // Document ID: auto-generated
+    // Fields:
+    //   - title: string (required) - Title of the note
+    //   - subject: string (required) - Subject area
+    //   - url: string (required) - Public file URL
+    //   - uploadedBy: string (required) - UID of uploader
+    //   - createdAt: timestamp (required) - Server-assigned timestamp
+    //   - branch: string (optional) - Normalized branch name
+    //   - semester: string (optional) - Normalized semester number
+    //   - year: string (optional) - Year identifier
+    //   - views: number (required) - Count of views
+    //   - likes: number (required) - Count of likes
+    //   - downloads: number (required) - Count of downloads
+    //   - qualityScore: number (required) - Quality assessment score
+    //
+    // Collection: circles
+    // Document ID: auto-generated
+    // Fields:
+    //   - name: string (required) - Circle name
+    //   - description: string (optional) - Short description
+    //   - branch: string (required) - Targeted branch
+    //   - semester: string (required) - Targeted semester
+    //   - createdBy: string (required) - UID of the creator
+    //   - creatorName: string (optional) - Display name of the creator
+    //   - memberCount: number (required) - Member count
+    //   - createdAt: timestamp (required) - Creation time
+    //
+    // Collection: circles/{circleId}/messages
+    // Document ID: auto-generated
+    // Fields:
+    //   - text: string (required) - Chat message content
+    //   - senderId: string (required) - Sender UID
+    //   - senderName: string (required) - Sender display name
+    //   - senderPhoto: string (optional) - Sender avatar URL
+    //   - createdAt: timestamp (required) - Dispatch time
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is logged in
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user matches the specific userId
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate that only the allowed fields are present in the map
+    function hasOnlyAllowedFields(data, allowedFields) {
+      return data.keys().hasOnly(allowedFields);
+    }
+
+    // Check if fields are unchanged during update
+    function areFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validation Functions
+    // ===============================================================
+
+    // Validate user profile schema
+    function isValidUser(data) {
+      return hasOnlyAllowedFields(data, ['branch', 'semester', 'year', 'onboardingCompleted', 'updatedAt']) &&
+             data.branch is string && data.branch.size() > 0 && data.branch.size() <= 20 &&
+             data.semester is string && data.semester.size() > 0 && data.semester.size() <= 10 &&
+             data.year is string && data.year.size() > 0 && data.year.size() <= 10 &&
+             data.onboardingCompleted is bool &&
+             data.updatedAt is string && data.updatedAt.size() <= 50;
+    }
+
+    // Validate bookmark schema
+    function isValidBookmark(data) {
+      return 'bookmarkedAt' in data;
+    }
+
+    // Validate note schema
+    function isValidNote(data) {
+      return hasOnlyAllowedFields(data, ['title', 'subject', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'views', 'likes', 'downloads', 'qualityScore']) &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 150 &&
+             data.subject is string && data.subject.size() > 0 && data.subject.size() <= 100 &&
+             data.url is string && data.url.size() > 0 && data.url.size() <= 1000 &&
+             data.uploadedBy is string && data.uploadedBy.size() > 0 && data.uploadedBy.size() <= 100 &&
+             data.createdAt is timestamp &&
+             (!('branch' in data) || (data.branch is string && data.branch.size() <= 50)) &&
+             (!('semester' in data) || (data.semester is string && data.semester.size() <= 50)) &&
+             (!('year' in data) || (data.year is string && data.year.size() <= 50)) &&
+             data.views is number && data.views >= 0 &&
+             data.likes is number && data.likes >= 0 &&
+             data.downloads is number && data.downloads >= 0 &&
+             data.qualityScore is number;
+    }
+
+    // Validate circle schema
+    function isValidCircle(data) {
+      return hasOnlyAllowedFields(data, ['name', 'description', 'branch', 'semester', 'createdBy', 'creatorName', 'memberCount', 'createdAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+             data.branch is string && data.branch.size() <= 50 &&
+             data.semester is string && data.semester.size() <= 50 &&
+             data.createdBy is string && data.createdBy.size() <= 100 &&
+             (!('creatorName' in data) || data.creatorName == null || (data.creatorName is string && data.creatorName.size() <= 100)) &&
+             data.memberCount is number && data.memberCount >= 0 &&
+             data.createdAt is timestamp;
+    }
+
+    // Validate message schema
+    function isValidMessage(data) {
+      return hasOnlyAllowedFields(data, ['text', 'senderId', 'senderName', 'senderPhoto', 'createdAt']) &&
+             data.text is string && data.text.size() > 0 && data.text.size() <= 5000 &&
+             data.senderId is string && data.senderId.size() <= 100 &&
+             data.senderName is string && data.senderName.size() <= 100 &&
+             (!('senderPhoto' in data) || data.senderPhoto == null || (data.senderPhoto is string && data.senderPhoto.size() <= 2000)) &&
+             data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Match Rules
+    // ===============================================================
+
+    // Users Collection
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data);
+      allow delete: if isOwner(userId);
+
+      // User Bookmarks Subcollection
+      match /bookmarks/{bookmarkId} {
+        allow read: if isOwner(userId);
+        allow write: if isOwner(userId) && isValidBookmark(request.resource.data);
+      }
+
+      // User Study Plans Subcollection
+      match /studyPlans/{planId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // User Exam Blueprints Subcollection
+      match /blueprints/{blueprintId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // User Activity Subcollection
+      match /activity/{activityId} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    // Notes Collection
+    match /notes/{noteId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && 
+                      request.resource.data.uploadedBy == request.auth.uid && 
+                      isValidNote(request.resource.data);
+                      
+      allow update: if isAuthenticated() && (
+                      // Case 1: Owner updates their note
+                      (resource.data.uploadedBy == request.auth.uid && isValidNote(request.resource.data)) ||
+                      // Case 2: Peer increments stats (views, likes, downloads), locking down all other fields
+                      (
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'likes', 'downloads']) &&
+                        areFieldsUnchanged(['title', 'subject', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'qualityScore']) &&
+                        request.resource.data.views is number && request.resource.data.views >= resource.data.views &&
+                        request.resource.data.likes is number && request.resource.data.likes >= resource.data.likes &&
+                        request.resource.data.downloads is number && request.resource.data.downloads >= resource.data.downloads
+                      )
+                    );
+                    
+      allow delete: if isAuthenticated() && resource.data.uploadedBy == request.auth.uid;
+    }
+
+    // Study Circles Collection
+    match /circles/{circleId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && 
+                      request.resource.data.createdBy == request.auth.uid && 
+                      isValidCircle(request.resource.data);
+                      
+      allow update: if isAuthenticated() && (
+                      // Case 1: Creator updates details
+                      (resource.data.createdBy == request.auth.uid && isValidCircle(request.resource.data)) ||
+                      // Case 2: Peer updates member count, locking down other fields
+                      (
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount']) &&
+                        areFieldsUnchanged(['name', 'description', 'branch', 'semester', 'createdBy', 'creatorName', 'createdAt']) &&
+                        request.resource.data.memberCount is number
+                      )
+                    );
+                    
+      allow delete: if isAuthenticated() && resource.data.createdBy == request.auth.uid;
+
+      // Circle Chat Messages Subcollection
+      match /messages/{messageId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() && 
+                        request.resource.data.senderId == request.auth.uid && 
+                        isValidMessage(request.resource.data);
+        allow update, delete: if isAuthenticated() && resource.data.senderId == request.auth.uid;
+      }
+
+      // Circle Live Typing Indicators Subcollection
+      match /typing/{typingUserId} {
+        allow read: if isAuthenticated();
+        allow write: if isAuthenticated() && typingUserId == request.auth.uid;
+      }
+    }
+
+    // Default deny all other collections
     match /{document=**} {
-      // This rule allows anyone with your database reference to view, edit,
-      // and delete all data in your database. It is useful for getting
-      // started, but it is configured to expire after 30 days because it
-      // leaves your app open to attackers. At that time, all client
-      // requests to your database will be denied.
-      //
-      // Make sure to write security rules for your app before that time, or
-      // else all client requests to your database will be denied until you
-      // update your rules.
-      allow read, write: if request.time < timestamp.date(2026, 5, 20);
+      allow read, write: if false;
     }
   }
 }

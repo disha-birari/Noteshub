@@ -16,8 +16,7 @@ import {
   doc,
   getDoc
 } from 'firebase/firestore';
-import { generateExamBlueprint } from '@/lib/gemini';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { updateUnitProgress, getCachedUserProfile } from '@/lib/curriculumData';
 import { 
   TrendingUp, 
   Sparkles, 
@@ -46,6 +45,8 @@ function BlueprintContent() {
   const searchParams = useSearchParams();
   const noteId = searchParams.get('noteId');
   const queryTopic = searchParams.get('topic');
+  const subjectId = searchParams.get('subjectId');
+  const unitId = searchParams.get('unitId');
 
   // Core States
   const [mounted, setMounted] = useState(false);
@@ -200,7 +201,14 @@ ${matchingNote.description || ''}`);
     setAnalyzing(true);
     try {
       // 1. Generate comparative blueprint via Gemini
-      const data = await generateExamBlueprint(syllabusText, pyqText);
+      const res = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'blueprint', syllabusText, pyqText })
+      });
+      const resData = await res.json();
+      if (resData.error) throw new Error(resData.error);
+      const data = resData.result;
       
       const fullBlueprint = {
         ...data,
@@ -218,6 +226,10 @@ ${matchingNote.description || ''}`);
           ...fullBlueprint,
           createdAt: serverTimestamp()
         });
+        if (subjectId && unitId) {
+          const { branch, semester } = getCachedUserProfile(user.uid);
+          updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'blueprint');
+        }
       }
 
       // 3. Reset RAG Chat
@@ -274,43 +286,37 @@ I have fully indexed your course syllabus and previous year questions. I will an
     setChatLoading(true);
 
     try {
-      const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY || "";
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({
-        model: "gemini-flash-latest",
-        systemInstruction: `You are an expert exam coach and academic mentor. You are helping a student prepare for their exam on ${blueprint.subject}.
-        Ground all your answers strictly in the provided Course Syllabus and Previous Year Question Papers (PYQs). 
-        Format your explanations cleanly using markdown, bold headers, and key callouts.
-        If the student asks about a concept not covered in the syllabus or PYQs, politely guide them back, explaining that your grounding context is locked to their exam specifications.
-        
-        Course Syllabus:
-        ${blueprint.syllabusText}
-        
-        Previous Year Questions (PYQs):
-        ${blueprint.pyqText}`
+      const systemInstruction = `You are an expert exam coach and academic mentor. You are helping a student prepare for their exam on ${blueprint.subject}.
+      Ground all your answers strictly in the provided Course Syllabus and Previous Year Question Papers (PYQs). 
+      Format your explanations cleanly using markdown, bold headers, and key callouts.
+      If the student asks about a concept not covered in the syllabus or PYQs, politely guide them back, explaining that your grounding context is locked to their exam specifications.
+      
+      Course Syllabus:
+      ${blueprint.syllabusText}
+      
+      Previous Year Questions (PYQs):
+      ${blueprint.pyqText}`;
+
+      const res = await fetch('/api/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'chat',
+          systemInstruction,
+          history: chatMessages.slice(1),
+          message: userMessage
+        })
       });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
 
-      // Format simple history for model call
-      const history = chatMessages.slice(1).map(m => ({
-        role: m.role === 'model' ? 'model' as const : 'user' as const,
-        parts: [{ text: m.text }]
-      }));
-
-      const chatSession = model.startChat({
-        history,
-        generationConfig: { maxOutputTokens: 1000 }
-      });
-
-      const result = await chatSession.sendMessage(userMessage);
-      const responseText = await result.response.text();
-
-      setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: responseText }]);
-    } catch (err) {
+      setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: data.result }]);
+    } catch (err: any) {
       console.error("Grounded chat query failed:", err);
       setChatMessages(prev => [...prev, { 
         id: Date.now().toString(), 
         role: 'model', 
-        text: "Sorry, I had trouble contacting my cognitive server. Please check your Gemini API key configuration." 
+        text: err.message || "Sorry, I had trouble contacting my cognitive server. Please try again." 
       }]);
     } finally {
       setChatLoading(false);
