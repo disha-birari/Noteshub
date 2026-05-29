@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
+import { generateAI } from '@/lib/aiClient';
 import { 
   Send, 
   Users, 
@@ -231,15 +232,11 @@ function CircleChatContent() {
         .map(m => `${m.senderName}: ${m.text}`)
         .join('\n');
 
-      const res = await fetch('/api/ai/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'catch-up', text: logs })
+      const summary = await generateAI({
+        type: 'catch-up',
+        text: logs
       });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
-
-      setSummaryText(data.result);
+      setSummaryText(summary);
     } catch (err: any) {
       console.error("AI Summary failed:", err);
       setSummaryText(err.message || "Failed to generate study summary. Please try again.");

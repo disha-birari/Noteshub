@@ -1,13 +1,12 @@
-import { storage } from './firebase';
-import { ref, uploadBytes, getDownloadURL, listAll } from 'firebase/storage';
+import { supabase } from './supabase';
 import { saveNoteToFirestore } from './saveNoteToFirestore';
 
 /**
- * Uploads a file to Firebase Storage
+ * Uploads a file to Supabase Storage
  * @param file The file to upload
  * @param metadata Metadata for the note (title, branch, semester, etc.)
  * @param bucket The name of the bucket (default: 'notes')
- * @returns The public URL of the uploaded file
+ * @returns The public URL of the uploaded file and Firestore document ID
  */
 export const uploadFile = async (
   file: File, 
@@ -22,31 +21,49 @@ export const uploadFile = async (
   bucket: string = 'notes'
 ) => {
   try {
-    // 1. Validate MIME type and extension for safety
+    // 1. Validate file existence
     if (!file) throw new Error("No file selected.");
+
+    // 2. Validate MIME type for security
     const allowedMimeTypes = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'];
     if (!allowedMimeTypes.includes(file.type)) {
       throw new Error("Invalid file type. Only PDF documents and PNG/JPEG images are allowed.");
     }
+
+    // 3. Validate file extension
     const fileExt = file.name.split('.').pop()?.toLowerCase();
     const allowedExtensions = ['pdf', 'png', 'jpg', 'jpeg'];
     if (!fileExt || !allowedExtensions.includes(fileExt)) {
       throw new Error("Invalid file extension. Allowed extensions are: .pdf, .png, .jpg, .jpeg");
     }
 
+    // 4. Validate file size (Limit to 25MB)
+    const maxSizeBytes = 25 * 1024 * 1024;
+    if (file.size > maxSizeBytes) {
+      throw new Error("File size exceeds the 25MB limit.");
+    }
+
     const fileName = `${metadata.userId}/${Math.random().toString(36).substring(2)}_${Date.now()}.${fileExt}`;
     const filePath = `${fileName}`;
 
-    // 1. Upload to Firebase Storage
-    const storageRef = ref(storage, `${bucket}/${filePath}`);
-    const uploadResult = await uploadBytes(storageRef, file, {
-      contentType: file.type // Set content type explicitly
-    });
+    // 5. Upload to Supabase Storage
+    const { data, error } = await supabase.storage
+      .from(bucket)
+      .upload(filePath, file, {
+        cacheControl: '3600',
+        upsert: false
+      });
 
-    // 2. Get the download URL
-    const publicUrl = await getDownloadURL(uploadResult.ref);
+    if (error) {
+      throw error;
+    }
 
-    // 3. Save metadata to Firestore using the utility
+    // 6. Get the public URL from Supabase
+    const { data: { publicUrl } } = supabase.storage
+      .from(bucket)
+      .getPublicUrl(filePath);
+
+    // 7. Save metadata to Firestore using the utility
     const docId = await saveNoteToFirestore(
       metadata.title,
       metadata.subject || 'General',
@@ -72,15 +89,21 @@ export const uploadFile = async (
 };
 
 /**
- * Lists all files in a bucket folder (Firebase version)
+ * Lists all files in a bucket folder (Supabase version)
  * @param path The path inside the bucket
  * @param bucket The name of the bucket
  */
 export const listFiles = async (path: string = '', bucket: string = 'notes') => {
   try {
-    const folderRef = ref(storage, `${bucket}/${path}`);
-    const res = await listAll(folderRef);
-    return res.items;
+    const { data, error } = await supabase.storage
+      .from(bucket)
+      .list(path);
+      
+    if (error) {
+      throw error;
+    }
+    
+    return data;
   } catch (error) {
     console.error('Error listing files:', error);
     throw error;

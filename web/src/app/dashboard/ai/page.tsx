@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Send, Sparkles, User, Bot, Loader2, BookOpen, Trash2 } from 'lucide-react';
 import Sidebar from '@/components/Sidebar';
 import { useAuth } from '@/hooks/useAuth';
+import { generateAI } from '@/lib/aiClient';
 
 export default function AIPage() {
   const { user } = useAuth();
@@ -29,22 +30,12 @@ export default function AIPage() {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/ai/generate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          type: 'chat',
-          message: input,
-          history: messages.map(m => ({ role: m.role, text: m.parts }))
-        })
+      const result = await generateAI({
+        type: 'chat',
+        message: input,
+        history: messages.map(m => ({ role: m.role, text: m.parts }))
       });
-      if (!res.ok) {
-        throw new Error("Failed to communicate with AI");
-      }
-      const data = await res.json();
-      setMessages(prev => [...prev, { role: 'model', parts: data.result }]);
+      setMessages(prev => [...prev, { role: 'model', parts: result }]);
     } catch (error: any) {
       setMessages(prev => [...prev, { role: 'model', parts: "I'm sorry, I encountered an error. Please make sure your Gemini API key is configured correctly." }]);
     } finally {

@@ -7,6 +7,7 @@ import Sidebar from '@/components/Sidebar';
 import { db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { updateUnitProgress, getCachedUserProfile } from '@/lib/curriculumData';
+import { generateAI } from '@/lib/aiClient';
 import { 
   FileText, 
   Sparkles, 
@@ -179,15 +180,11 @@ I have fully ingested your study material. I am ready to explain concepts, guide
         promptText += "\n\nFormat output as a detailed, comprehensive study summary. Structure it with clear definitions, core explanations, and exam preparation tips.";
       }
 
-      const res = await fetch('/api/ai/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'summary', text: promptText })
+      const result = await generateAI({
+        type: 'summary',
+        text: promptText
       });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
-
-      setSummary(data.result);
+      setSummary(result);
       if (user && subjectId && unitId) {
         const { branch, semester } = getCachedUserProfile(user.uid);
         updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'notes');
@@ -221,15 +218,10 @@ I have fully ingested your study material. I am ready to explain concepts, guide
     setReviewIds([]);
 
     try {
-      const res = await fetch('/api/ai/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'flashcards', text: rawText })
+      const cards = await generateAI({
+        type: 'flashcards',
+        text: rawText
       });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
-
-      const cards = data.result;
       if (Array.isArray(cards)) {
         setFlashcards(cards);
       } else {
@@ -301,15 +293,10 @@ I have fully ingested your study material. I am ready to explain concepts, guide
     setUserAnswersLog([]);
 
     try {
-      const res = await fetch('/api/ai/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'quiz', text: rawText })
+      const generatedQuestions = await generateAI({
+        type: 'quiz',
+        text: rawText
       });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
-
-      const generatedQuestions = data.result;
       if (Array.isArray(generatedQuestions)) {
         setQuestions(generatedQuestions);
       } else {
@@ -384,20 +371,13 @@ I have fully ingested your study material. I am ready to explain concepts, guide
       Study Material Content:
       ${rawText}`;
 
-      const res = await fetch('/api/ai/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'chat',
-          systemInstruction,
-          history: chatMessages.slice(1),
-          message: userMsg
-        })
+      const result = await generateAI({
+        type: 'chat',
+        systemInstruction,
+        history: chatMessages.slice(1),
+        message: userMsg
       });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
-
-      setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: data.result }]);
+      setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: result }]);
     } catch (err: any) {
       console.error("AI Tutor query failed:", err);
       setChatMessages(prev => [...prev, { 

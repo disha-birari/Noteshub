@@ -17,6 +17,7 @@ import {
   getDoc
 } from 'firebase/firestore';
 import { updateUnitProgress, getCachedUserProfile } from '@/lib/curriculumData';
+import { generateAI } from '@/lib/aiClient';
 import { 
   TrendingUp, 
   Sparkles, 
@@ -201,14 +202,12 @@ ${matchingNote.description || ''}`);
     setAnalyzing(true);
     try {
       // 1. Generate comparative blueprint via Gemini
-      const res = await fetch('/api/ai/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'blueprint', syllabusText, pyqText })
+      const result = await generateAI({
+        type: 'blueprint',
+        syllabusText,
+        pyqText
       });
-      const resData = await res.json();
-      if (resData.error) throw new Error(resData.error);
-      const data = resData.result;
+      const data = result;
       
       const fullBlueprint = {
         ...data,
@@ -297,20 +296,14 @@ I have fully indexed your course syllabus and previous year questions. I will an
       Previous Year Questions (PYQs):
       ${blueprint.pyqText}`;
 
-      const res = await fetch('/api/ai/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'chat',
-          systemInstruction,
-          history: chatMessages.slice(1),
-          message: userMessage
-        })
+      const result = await generateAI({
+        type: 'chat',
+        systemInstruction,
+        history: chatMessages.slice(1),
+        message: userMessage
       });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
 
-      setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: data.result }]);
+      setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: result }]);
     } catch (err: any) {
       console.error("Grounded chat query failed:", err);
       setChatMessages(prev => [...prev, { 

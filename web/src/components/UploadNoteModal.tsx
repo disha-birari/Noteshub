@@ -5,6 +5,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Upload, FileText, Check, AlertCircle, Loader2, Sparkles, HelpCircle } from 'lucide-react';
 import { uploadFile } from '@/lib/storage';
 import { Button } from './ui/button';
+import { generateAI } from '@/lib/aiClient';
+import { extractTextFromPDF } from '@/lib/pdfParser';
+import { extractTextFromImage } from '@/lib/tesseractParser';
 
 interface UploadNoteModalProps {
   isOpen: boolean;
@@ -31,7 +34,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
 
   if (!mounted) return null;
 
-  // Browser FileReader file to base64 converter
+  // Browser FileReader file to base64 converter (kept for backward compatibility if needed elsewhere, though unused now)
   const fileToBase64 = (file: File): Promise<string> => {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -44,35 +47,28 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
     });
   };
 
-  // Multimodal AI OCR Content Extraction
+  // Multimodal AI OCR Content Extraction - Now 100% Client-Side, Free, and Private
   const handleAIExtract = async () => {
     if (!file) return;
 
     setExtracting(true);
     setStatus('idle');
     try {
-      const base64Data = await fileToBase64(file);
-      const response = await fetch('/api/ai/generate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          type: 'ocr',
-          base64Data,
-          mimeType: file.type
-        })
-      });
-      if (!response.ok) {
-        throw new Error("Failed to process OCR request securely on server");
+      let extractedText = "";
+
+      if (file.type === "application/pdf") {
+        extractedText = await extractTextFromPDF(file);
+      } else if (file.type.startsWith("image/")) {
+        extractedText = await extractTextFromImage(file);
+      } else {
+        throw new Error("Unsupported file format for browser-side text extraction. Please use a PDF or image file.");
       }
-      const data = await response.json();
-      const extractedText = data.result;
+
       setDescription(extractedText);
       setShowPreview(true);
-    } catch (error) {
+    } catch (error: any) {
       console.error("AI OCR Ingestion failed:", error);
-      alert("AI OCR extraction failed. Please ensure your Gemini API key in .env.local is valid and configured.");
+      alert("AI OCR extraction failed: " + (error.message || error));
     } finally {
       setExtracting(false);
     }
