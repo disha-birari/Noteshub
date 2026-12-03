@@ -3,9 +3,11 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import {
   AIPayload,
   ChatHistoryItem,
+  NON_STUDY_REFUSAL_MESSAGE,
   buildAIRequestConfig,
   callOpenAICompatibleProvider,
   getErrorMessage,
+  isClearlyNonStudyPrompt,
   parseAIJson,
   sanitizeHistory,
 } from '@/lib/aiHelpers';
@@ -139,6 +141,10 @@ export async function POST(req: Request) {
       return NextResponse.json({
         result: 'OCR should now be executed client-side using local WASM parsers for efficiency and privacy.',
       });
+    }
+
+    if (body.type === 'chat' && isClearlyNonStudyPrompt(body.message)) {
+      return NextResponse.json({ result: NON_STUDY_REFUSAL_MESSAGE });
     }
 
     const config = buildAIRequestConfig(body);
