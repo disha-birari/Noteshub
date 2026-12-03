@@ -19,6 +19,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  ALLOWED_CATEGORIES,
   GroupableNote,
   groupNotesBySemesterAndSubject,
   normalizeSubjectKey,
@@ -59,6 +60,7 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
 }: SemesterSubjectNotesGridProps<T>) {
   const [semesterFilter, setSemesterFilter] = useState<string>(initialSemester);
   const [branchFilter, setBranchFilter] = useState<string>(initialBranch.toLowerCase());
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [subjectFilter, setSubjectFilter] = useState<string>(
     initialSubject === 'all' ? 'all' : normalizeSubjectKey(initialSubject)
   );
@@ -87,15 +89,19 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
       if (semesterFilter !== 'all') {
         if ((note.semester?.toString() || '1') !== semesterFilter) return false;
       }
+      if (categoryFilter !== 'all') {
+        if ((note.category || 'Lecture notes').toLowerCase() !== categoryFilter.toLowerCase()) return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchesTitle = note.title?.toLowerCase().includes(q);
         const matchesSubject = note.subject?.toLowerCase().includes(q);
-        if (!matchesTitle && !matchesSubject) return false;
+        const matchesCategory = note.category?.toLowerCase().includes(q);
+        if (!matchesTitle && !matchesSubject && !matchesCategory) return false;
       }
       return true;
     });
-  }, [notes, branchFilter, semesterFilter, searchQuery]);
+  }, [notes, branchFilter, semesterFilter, categoryFilter, searchQuery]);
 
   // Collect available canonical subjects for the active semester/branch filter
   const availableSubjects = useMemo(() => {
@@ -168,6 +174,22 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
             <option value="me">Mechanical (ME)</option>
             <option value="civil">Civil</option>
             <option value="chemical">Chemical</option>
+          </select>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => {
+              setCategoryFilter(e.target.value);
+              setSubjectFilter('all');
+            }}
+            className="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:border-indigo-500"
+          >
+            <option value="all">All Categories</option>
+            {ALLOWED_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -305,7 +327,15 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                                       {note.category && (
                                         <>
                                           <span className="w-1 h-1 bg-slate-300 rounded-full" />
-                                          <span className="text-slate-600">{note.category}</span>
+                                          <span
+                                            className={
+                                              note.category === 'Handwritten notes'
+                                                ? 'px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200'
+                                                : 'text-slate-600'
+                                            }
+                                          >
+                                            {note.category}
+                                          </span>
                                         </>
                                       )}
                                       {note.university && (

@@ -105,11 +105,13 @@ service cloud.firestore {
 
     // Validate note schema
     function isValidNote(data) {
-      return hasOnlyAllowedFields(data, ['title', 'subject', 'subjectKey', 'contentHash', 'university', 'category', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'views', 'likes', 'downloads', 'qualityScore', 'description', 'fileName', 'fileType', 'fileSize', 'filePath']) &&
+      return hasOnlyAllowedFields(data, ['title', 'subject', 'subjectKey', 'contentHash', 'textHash', 'visualHash', 'university', 'category', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'views', 'likes', 'downloads', 'qualityScore', 'description', 'fileName', 'fileType', 'fileSize', 'filePath']) &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 150 &&
              data.subject is string && data.subject.size() > 0 && data.subject.size() <= 100 &&
              (!('subjectKey' in data) || (data.subjectKey is string && data.subjectKey.size() <= 120)) &&
              (!('contentHash' in data) || (data.contentHash is string && data.contentHash.size() <= 128)) &&
+             (!('textHash' in data) || (data.textHash is string && data.textHash.size() <= 128)) &&
+             (!('visualHash' in data) || (data.visualHash is string && data.visualHash.size() <= 128)) &&
              (!('university' in data) || (data.university is string && data.university.size() <= 150)) &&
              (!('category' in data) || (data.category is string && data.category.size() <= 80)) &&
              data.url is string && data.url.size() > 0 && data.url.size() <= 1000 &&
@@ -228,7 +230,7 @@ service cloud.firestore {
                       // Case 2: Peer updates engagement stats (views, likes, downloads), locking down all other fields
                       (
                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'likes', 'downloads']) &&
-                        areFieldsUnchanged(['title', 'subject', 'subjectKey', 'contentHash', 'university', 'category', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'qualityScore', 'description', 'fileName', 'fileType', 'fileSize', 'filePath']) &&
+                        areFieldsUnchanged(['title', 'subject', 'subjectKey', 'contentHash', 'textHash', 'visualHash', 'university', 'category', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'qualityScore', 'description', 'fileName', 'fileType', 'fileSize', 'filePath']) &&
                         request.resource.data.views is number && request.resource.data.views >= resource.data.views &&
                         request.resource.data.likes is number && request.resource.data.likes >= 0 &&
                         (request.resource.data.likes == resource.data.likes || request.resource.data.likes == resource.data.likes + 1 || request.resource.data.likes == resource.data.likes - 1) &&
