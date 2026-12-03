@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Send, Sparkles, User, Bot, Loader2, Trash2 } from 'lucide-react';
 import Sidebar from '@/components/Sidebar';
+import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { useAuth } from '@/hooks/useAuth';
 import { generateAI } from '@/lib/aiClient';
 
@@ -57,7 +58,7 @@ export default function AIPage() {
             </div>
             <div>
               <h1 className="text-xl font-bold text-[#1E293B]">AI Study Assistant</h1>
-              <p className="text-xs text-[#64748B] font-medium">Study-Only AI Tutor • Answers academic &amp; exam questions only</p>
+              <p className="text-xs text-[#64748B] font-medium">Structured Academic Tutor • Overview, Breakdown, Tables &amp; Exam Takeaways</p>
 
             </div>
           </div>
@@ -88,9 +89,9 @@ export default function AIPage() {
               </div>
               <div className="grid grid-cols-1 gap-3 w-full">
                 {[
-                  "Explain Quantum Physics simply",
-                  "Summarize my recent OS notes",
-                  "Create a study plan for Finals"
+                  "Explain Binary Search algorithm",
+                  "What is the difference between SQL and NoSQL?",
+                  "Explain Quantum Physics simply"
                 ].map(prompt => (
                   <button 
                     key={prompt}
@@ -115,10 +116,16 @@ export default function AIPage() {
                 }`}>
                   {msg.role === 'user' ? <User size={20} /> : <Bot size={20} />}
                 </div>
-                <div className={`max-w-[85%] sm:max-w-[70%] p-4 lg:p-5 rounded-3xl text-sm font-medium leading-relaxed shadow-sm ${
-                  msg.role === 'user' ? 'bg-indigo-600 text-white rounded-tr-none' : 'bg-white text-[#1E293B] rounded-tl-none border border-slate-100'
+                <div className={`${
+                  msg.role === 'user'
+                    ? 'max-w-[85%] sm:max-w-[70%] p-4 lg:p-5 rounded-3xl text-sm font-medium leading-relaxed shadow-sm bg-indigo-600 text-white rounded-tr-none whitespace-pre-wrap'
+                    : 'max-w-[92%] sm:max-w-[82%] p-5 lg:p-6 rounded-3xl shadow-sm bg-white text-[#1E293B] rounded-tl-none border border-slate-100'
                 }`}>
-                  {msg.parts}
+                  {msg.role === 'user' ? (
+                    msg.parts
+                  ) : (
+                    <StructuredAIResponse content={msg.parts} showCopyButton />
+                  )}
                 </div>
               </motion.div>
             ))

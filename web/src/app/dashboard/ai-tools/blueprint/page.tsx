@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
+import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { db } from '@/lib/firebase';
 import { 
   collection, 
@@ -794,9 +795,9 @@ I have fully indexed your course syllabus and previous year questions. I will an
                                         >
                                           <div className="p-4 space-y-2">
                                             <span className="text-[9px] font-black text-indigo-500 uppercase tracking-widest block">Master Model Solution</span>
-                                            <p className="text-xs font-semibold text-slate-700 leading-relaxed whitespace-pre-line bg-slate-50/50 p-3 rounded-xl border border-slate-100">
-                                              {pred.modelAnswer}
-                                            </p>
+                                            <div className="bg-slate-50/70 p-3.5 rounded-xl border border-slate-100">
+                                              <StructuredAIResponse content={pred.modelAnswer} compact />
+                                            </div>
                                           </div>
                                         </motion.div>
                                       )}
@@ -837,11 +838,15 @@ I have fully indexed your course syllabus and previous year questions. I will an
                                 <div className="w-8 h-8 rounded-lg overflow-hidden shrink-0 mt-1 shadow-sm border border-white bg-indigo-50 flex items-center justify-center font-bold text-xs text-indigo-600">
                                   {isMe ? 'Me' : 'AI'}
                                 </div>
-                                <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-[85%] md:max-w-[70%]`}>
-                                  <div className={`p-4 rounded-2xl text-xs font-semibold leading-relaxed shadow-sm whitespace-pre-line ${
-                                    isMe ? 'bg-indigo-600 text-white rounded-tr-none' : 'bg-slate-50 text-slate-700 border border-slate-100 rounded-tl-none'
+                                <div className={`flex flex-col ${isMe ? 'items-end max-w-[85%] md:max-w-[70%]' : 'items-start max-w-[90%] md:max-w-[80%]'}`}>
+                                  <div className={`p-4 rounded-2xl shadow-sm ${
+                                    isMe ? 'bg-indigo-600 text-white rounded-tr-none text-xs font-semibold leading-relaxed whitespace-pre-line' : 'bg-slate-50 text-slate-700 border border-slate-100 rounded-tl-none'
                                   }`}>
-                                    {msg.text}
+                                    {isMe ? (
+                                      msg.text
+                                    ) : (
+                                      <StructuredAIResponse content={msg.text} compact showCopyButton />
+                                    )}
                                   </div>
                                 </div>
                               </motion.div>

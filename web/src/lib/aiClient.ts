@@ -172,11 +172,14 @@ const STOP_WORDS = new Set([
 
 let cacheSeedChecked = false;
 
+const AI_CACHE_FORMAT_VERSION = 2;
+
 interface CacheDocument {
   query?: string;
   type?: string;
   tags?: string[];
   answer?: string;
+  formatVersion?: number;
 }
 
 function extractKeywords(text: string): string[] {
@@ -191,23 +194,92 @@ const SEEDED_FAQS = [
   {
     query: 'what is a queue in data structures',
     type: 'chat',
+    formatVersion: AI_CACHE_FORMAT_VERSION,
     tags: ['queue', 'data', 'structures', 'fifo', 'linear'],
-    answer:
-      'A **Queue** is a linear data structure that follows the **FIFO (First In, First Out)** principle. The item that is inserted first is the one that is removed first. Common operations include **enqueue** (insertion at the rear) and **dequeue** (removal from the front). Applications include printer spooling, CPU task scheduling, and breadth-first search (BFS).',
+    answer: `### Overview
+A **Queue** is a linear data structure that follows the **FIFO (First In, First Out)** principle — the element inserted first is removed first.
+
+### Core Operations
+- **\`enqueue(x)\`**: Adds an element to the **rear** (back) of the queue — \`O(1)\`.
+- **\`dequeue()\`**: Removes and returns the element at the **front** — \`O(1)\`.
+- **\`peek() / front()\`**: Reads the front element without removing it — \`O(1)\`.
+- **\`isEmpty()\` / \`isFull()\`**: Checks boundary conditions in fixed-size arrays.
+
+### Common Types & Applications
+| Variant | Key Behavior | Typical Use Case |
+|---|---|---|
+| Simple Queue | Linear FIFO | Printer spooling, keyboard buffers |
+| Circular Queue | Wraps rear to index \`0\` | CPU round-robin task scheduling |
+| Priority Queue | Highest priority exits first | Dijkstra's shortest path, OS scheduling |
+| Deque | Insert/delete at both ends | Sliding window algorithms |
+
+### Exam & Revision Takeaways
+- Remember **BFS (Breadth-First Search)** always uses a Queue, whereas DFS uses a Stack.
+- Prefer a **Circular Queue** over a linear array queue to avoid false overflow after dequeues.`,
   },
   {
     query: 'explain binary search algorithm',
     type: 'chat',
+    formatVersion: AI_CACHE_FORMAT_VERSION,
     tags: ['binary', 'search', 'algorithm', 'divide', 'conquer', 'sorted'],
-    answer:
-      '**Binary Search** is an efficient divide-and-conquer search algorithm used to find the position of a target value within a **sorted array**. It works by repeatedly dividing the search interval in half. Its time complexity is **O(log n)**, making it vastly superior to linear search (O(n)) for large datasets.',
+    answer: `### Overview
+**Binary Search** is a **divide-and-conquer** searching algorithm that locates a target value in a **sorted array** by halving the search interval on every step.
+
+### Step-by-Step Algorithm
+1. Initialize \`low = 0\` and \`high = n - 1\`.
+2. Compute \`mid = low + Math.floor((high - low) / 2)\` (prevents integer overflow).
+3. Compare \`arr[mid]\` with \`target\`:
+   - If equal, return \`mid\`.
+   - If \`arr[mid] < target\`, search the right half (\`low = mid + 1\`).
+   - Otherwise, search the left half (\`high = mid - 1\`).
+4. Repeat while \`low <= high\`; return \`-1\` if not found.
+
+\`\`\`js
+function binarySearch(arr, target) {
+  let low = 0, high = arr.length - 1;
+  while (low <= high) {
+    const mid = low + ((high - low) >> 1);
+    if (arr[mid] === target) return mid;
+    if (arr[mid] < target) low = mid + 1;
+    else high = mid - 1;
+  }
+  return -1;
+}
+\`\`\`
+
+### Complexity & Comparison
+| Metric | Binary Search | Linear Search |
+|---|---|---|
+| Best Case Time | \`O(1)\` | \`O(1)\` |
+| Average / Worst Time | \`O(log n)\` | \`O(n)\` |
+| Iterative Space | \`O(1)\` | \`O(1)\` |
+| Prerequisite | **Sorted array** | Any array |
+
+### Exam & Revision Takeaways
+- Binary search **requires sorted data** with random access (arrays, not singly linked lists).
+- Recursive binary search takes \`O(log n)\` auxiliary call-stack space vs \`O(1)\` iteratively.`,
   },
   {
     query: 'what is the difference between sql and nosql',
     type: 'chat',
+    formatVersion: AI_CACHE_FORMAT_VERSION,
     tags: ['sql', 'nosql', 'databases', 'relational', 'difference', 'schema'],
-    answer:
-      'The primary differences between SQL and NoSQL are:\n\n1. **Structure**: **SQL** databases are relational, table-based, and enforce a strict schema. **NoSQL** databases are non-relational, document-based, key-value, graph, or wide-column, and support dynamic schemas.\n2. **Scaling**: SQL databases scale vertically (adding more CPU/RAM to a server), whereas NoSQL scales horizontally (sharding across multiple servers).\n3. **Transactions**: SQL databases are highly ACID-compliant (Atomicity, Consistency, Isolation, Durability), while NoSQL databases prioritize high availability and partition tolerance (BASE properties).',
+    answer: `### Overview
+**SQL** databases are **relational, table-based** systems with predefined schemas, while **NoSQL** databases are **non-relational** systems built for flexible schemas and horizontal scalability.
+
+### Side-by-Side Comparison
+| Feature | SQL (Relational) | NoSQL (Non-Relational) |
+|---|---|---|
+| Data Model | Tables with rows & columns | Document, Key-Value, Graph, Wide-Column |
+| Schema | Fixed, rigid schema | Dynamic, flexible schema |
+| Scaling | Primarily **Vertical** (scale-up) | Primarily **Horizontal** (sharding / scale-out) |
+| Consistency | Strong **ACID** transactions | **BASE** (eventual consistency; tunable) |
+| Query Language | Standardized SQL with \`JOIN\`s | Model-specific APIs / JSON queries |
+| Examples | PostgreSQL, MySQL, Oracle | MongoDB, Firestore, Redis, Cassandra |
+
+### Exam & Revision Takeaways
+- Choose **SQL** when data integrity, complex multi-table \`JOIN\`s, and strict ACID transactions (e.g., banking) matter most.
+- Choose **NoSQL** for rapidly evolving schemas, massive unstructured workloads, or distributed real-time apps.`,
   },
 ];
 
@@ -218,9 +290,9 @@ async function seedCacheIfEmpty() {
     const { auth, db } = await import('@/lib/firebase');
     if (!auth.currentUser) return;
 
-    const { collection, getDocs, addDoc, limit, query, serverTimestamp } = await import('firebase/firestore');
+    const { collection, getDocs, addDoc, limit, query, where, serverTimestamp } = await import('firebase/firestore');
     const cacheRef = collection(db, 'aiCache');
-    const snap = await getDocs(query(cacheRef, limit(1)));
+    const snap = await getDocs(query(cacheRef, where('formatVersion', '==', AI_CACHE_FORMAT_VERSION), limit(1)));
     if (snap.empty) {
       for (const item of SEEDED_FAQS) {
         await addDoc(cacheRef, {
@@ -248,17 +320,17 @@ async function searchCache(queryText: string, cacheType: 'chat' | 'summary'): Pr
     const { collection, query, where, getDocs, limit } = await import('firebase/firestore');
     await seedCacheIfEmpty();
 
-    const exactQuery = query(collection(db, 'aiCache'), where('query', '==', normalizedQuery), limit(1));
+    const exactQuery = query(collection(db, 'aiCache'), where('query', '==', normalizedQuery), limit(5));
     const exactSnapshot = await getDocs(exactQuery);
-    if (!exactSnapshot.empty) {
-      const docData = exactSnapshot.docs[0].data() as CacheDocument;
-      if (docData.type === cacheType && docData.answer) {
-        const stamp =
-          cacheType === 'summary'
-            ? '\n\n*(⚡ Summary retrieved instantly from RAG-lite Cache - Latency: <50ms)*'
-            : '\n\n*(⚡ Answer retrieved from RAG-lite Cache - Latency: <50ms)*';
-        return docData.answer + stamp;
-      }
+    const matchingExact = exactSnapshot.docs
+      .map((d) => d.data() as CacheDocument)
+      .find((docData) => docData.type === cacheType && docData.formatVersion === AI_CACHE_FORMAT_VERSION && docData.answer);
+    if (matchingExact?.answer) {
+      const stamp =
+        cacheType === 'summary'
+          ? '\n\n*(⚡ Summary retrieved instantly from RAG-lite Cache - Latency: <50ms)*'
+          : '\n\n*(⚡ Answer retrieved from RAG-lite Cache - Latency: <50ms)*';
+      return matchingExact.answer + stamp;
     }
 
     const queryKeywords = keywords.slice(0, 10);
@@ -268,7 +340,7 @@ async function searchCache(queryText: string, cacheType: 'chat' | 'summary'): Pr
 
     querySnapshot.forEach((snapshotDoc) => {
       const data = snapshotDoc.data() as CacheDocument;
-      if (data.type !== cacheType || !data.answer) return;
+      if (data.type !== cacheType || data.formatVersion !== AI_CACHE_FORMAT_VERSION || !data.answer) return;
 
       const docTags = data.tags || [];
       const intersection = keywords.filter((tag) =>
@@ -311,16 +383,18 @@ async function writeCache(queryText: string, answerText: string, cacheType: 'cha
     if (!auth.currentUser) return;
 
     const { collection, query, where, getDocs, addDoc, limit, serverTimestamp } = await import('firebase/firestore');
-    const duplicateQuery = query(collection(db, 'aiCache'), where('query', '==', normalizedQuery), limit(1));
+    const duplicateQuery = query(collection(db, 'aiCache'), where('query', '==', normalizedQuery), limit(5));
     const dupSnapshot = await getDocs(duplicateQuery);
-    if (!dupSnapshot.empty) {
-      const dupDoc = dupSnapshot.docs[0].data() as CacheDocument;
-      if (dupDoc.type === cacheType) return;
-    }
+    const hasCurrentV2 = dupSnapshot.docs.some((d) => {
+      const dupDoc = d.data() as CacheDocument;
+      return dupDoc.type === cacheType && dupDoc.formatVersion === AI_CACHE_FORMAT_VERSION;
+    });
+    if (hasCurrentV2) return;
 
     await addDoc(collection(db, 'aiCache'), {
       query: normalizedQuery,
       type: cacheType,
+      formatVersion: AI_CACHE_FORMAT_VERSION,
       tags: keywords,
       answer: cleanAnswer,
       createdAt: serverTimestamp(),
