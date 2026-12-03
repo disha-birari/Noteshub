@@ -1,4 +1,5 @@
 import { DEFAULT_CURRICULUM } from './curriculumData';
+import { REAL_UNIVERSITIES } from './universities';
 
 export const ALLOWED_BRANCHES = ['all', 'cse', 'ee', 'me', 'civil', 'chemical'] as const;
 export const ALLOWED_SEMESTERS = ['1', '2', '3', '4', '5', '6', '7', '8'] as const;
@@ -539,4 +540,109 @@ export function openSafeExternalUrl(url?: string): void {
   } else {
     alert('Invalid or insecure note URL.');
   }
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Matches a search token cleanly against a text field:
+ * - Short tokens (1-2 chars) match at word boundaries only to prevent false positives (e.g. "me" matching "semester").
+ * - Longer tokens (3+ chars) match substring cleanly.
+ */
+export function matchesTokenInText(fieldText: string | undefined, token: string): boolean {
+  if (!fieldText || !token) return false;
+  const hay = fieldText.toLowerCase();
+  const tok = token.toLowerCase();
+  if (tok.length <= 2) {
+    const wordStart = new RegExp(`(?:^|[\\s_\\-/.,()&+])${escapeRegExp(tok)}`, 'i');
+    return wordStart.test(hay);
+  }
+  return hay.includes(tok);
+}
+
+const BRANCH_SYNONYMS: Record<string, string[]> = {
+  cse: ['cse', 'cs', 'it', 'computer science', 'computer engineering'],
+  ee: ['ee', 'electrical', 'electrical engineering'],
+  me: ['me', 'mech', 'mechanical', 'mechanical engineering'],
+  civil: ['civil', 'ce', 'civil engineering'],
+  chemical: ['chemical', 'che', 'ch', 'chemical engineering'],
+  all: ['all', 'common'],
+};
+
+/**
+ * Matches a note strictly against structured metadata (title, subject, category, university + aliases,
+ * fileName, exact branch tokens, and explicit semester references) so unrelated notes never pollute results.
+ */
+export function matchesStructuredNoteSearch(note: GroupableNote, rawQuery: string): boolean {
+  const cleanedQuery = rawQuery.trim().toLowerCase();
+  if (!cleanedQuery) return true;
+
+  const tokens = cleanedQuery.split(/\s+/).filter(Boolean);
+  const noteBranch = (note.branch || '').toLowerCase();
+  const noteSem = (note.semester?.toString() || '').toLowerCase();
+  const noteUniversity = (note.university || '').toLowerCase();
+
+  // Resolve curated university aliases (e.g., searching "sppu" matches "Savitribai Phule Pune University")
+  const matchedUnivAliases: string[] = [];
+  if (noteUniversity) {
+    for (const u of REAL_UNIVERSITIES) {
+      if (u.name.toLowerCase() === noteUniversity && u.aliases) {
+        matchedUnivAliases.push(...u.aliases.map((a) => a.toLowerCase()));
+      }
+    }
+  }
+
+  const branchWords = BRANCH_SYNONYMS[noteBranch] || (noteBranch ? [noteBranch] : []);
+
+  for (const tok of tokens) {
+    // Handle explicit "sem3" / "semester3"
+    const semMergedMatch = tok.match(/^sem(?:ester)?([1-8])$/);
+    if (semMergedMatch) {
+      if (noteSem !== semMergedMatch[1]) return false;
+      continue;
+    }
+
+    // Handle "sem" / "semester" keyword paired with a digit token elsewhere in the query
+    if ((tok === 'sem' || tok === 'semester') && tokens.some((t) => /^[1-8]$/.test(t))) {
+      continue;
+    }
+
+    // Handle numeric token when query explicitly refers to semester
+    if (/^[1-8]$/.test(tok) && tokens.some((t) => t === 'sem' || t === 'semester')) {
+      if (noteSem === tok) continue;
+      return false;
+    }
+
+    const inTitle = matchesTokenInText(note.title, tok);
+    const inSubject = matchesTokenInText(note.subject, tok);
+    const inCategory = matchesTokenInText(note.category, tok);
+    const inUniv =
+      matchesTokenInText(note.university, tok) ||
+      matchedUnivAliases.some((alias) => matchesTokenInText(alias, tok));
+    const inFile = matchesTokenInText(note.fileName, tok);
+    const inBranch = branchWords.some((bw) => bw === tok || (tok.length >= 4 && bw.includes(tok)));
+
+    if (!inTitle && !inSubject && !inCategory && !inUniv && !inFile && !inBranch) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Matches a curriculum subject strictly on its name and subject code (not generic unit boilerplate).
+ */
+export function matchesSubjectSearch(
+  subject: { name: string; code?: string },
+  rawQuery: string
+): boolean {
+  const cleanedQuery = rawQuery.trim().toLowerCase();
+  if (!cleanedQuery) return true;
+  const tokens = cleanedQuery.split(/\s+/).filter(Boolean);
+  return tokens.every(
+    (tok) => matchesTokenInText(subject.name, tok) || matchesTokenInText(subject.code, tok)
+  );
 }
