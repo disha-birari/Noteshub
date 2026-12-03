@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
+import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { updateUnitProgress, resolveUserProfile } from '@/lib/curriculumData';
@@ -635,8 +636,8 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
                               {summaryStyle} summary
                             </span>
                           </div>
-                          <div className="prose max-w-none text-slate-700 font-medium text-xs leading-relaxed space-y-4 whitespace-pre-line text-left">
-                            {summary}
+                          <div className="text-left">
+                            <StructuredAIResponse content={summary} />
                           </div>
                         </motion.div>
                       ) : (
@@ -1051,9 +1052,12 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
                           <div className="w-8 h-8 rounded-lg overflow-hidden shrink-0 mt-1 bg-indigo-50 border border-indigo-100 flex items-center justify-center font-bold text-xs text-indigo-600">
                             Tutor
                           </div>
-                          <div className="flex flex-col items-start max-w-[85%] md:max-w-[70%]">
-                            <div className="p-4 rounded-2xl text-xs font-semibold leading-relaxed shadow-sm whitespace-pre-line bg-slate-50 text-slate-700 border border-slate-100 rounded-tl-none">
-                              {`Hello! I am your **AI Study Tutor** 🧠.\n\nI have fully ingested your study material. I am ready to explain concepts, guide you through formulas, or quiz you in real-time, grounded strictly in this text.\n\n**Quick Revision Queries:**\n* "What is the most important concept here?"\n* "Give me a practice example on this note content."\n* "Create a simple real-world analogy to explain this."`}
+                          <div className="flex flex-col items-start max-w-[90%] md:max-w-[80%]">
+                            <div className="p-4 rounded-2xl shadow-sm bg-slate-50 text-slate-700 border border-slate-100 rounded-tl-none">
+                              <StructuredAIResponse
+                                compact
+                                content={`### AI Study Tutor Ready\nI have fully ingested your study material and can explain concepts, walk through formulas, or quiz you strictly from these notes.\n\n### Quick Revision Ideas\n- *"What is the most important concept here?"*\n- *"Give me a practice example on this note content."*\n- *"Create a simple real-world analogy to explain this."*`}
+                              />
                             </div>
                           </div>
                         </motion.div>
@@ -1069,11 +1073,15 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
                             <div className="w-8 h-8 rounded-lg overflow-hidden shrink-0 mt-1 bg-indigo-50 border border-indigo-100 flex items-center justify-center font-bold text-xs text-indigo-600">
                               {isMe ? 'Me' : 'Tutor'}
                             </div>
-                            <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-[85%] md:max-w-[70%]`}>
-                              <div className={`p-4 rounded-2xl text-xs font-semibold leading-relaxed shadow-sm whitespace-pre-line ${
-                                isMe ? 'bg-indigo-600 text-white rounded-tr-none' : 'bg-slate-50 text-slate-700 border border-slate-100 rounded-tl-none'
+                            <div className={`flex flex-col ${isMe ? 'items-end max-w-[85%] md:max-w-[70%]' : 'items-start max-w-[90%] md:max-w-[80%]'}`}>
+                              <div className={`p-4 rounded-2xl shadow-sm ${
+                                isMe ? 'bg-indigo-600 text-white rounded-tr-none text-xs font-semibold leading-relaxed whitespace-pre-line' : 'bg-slate-50 text-slate-700 border border-slate-100 rounded-tl-none'
                               }`}>
-                                {msg.text}
+                                {isMe ? (
+                                  msg.text
+                                ) : (
+                                  <StructuredAIResponse content={msg.text} compact showCopyButton />
+                                )}
                               </div>
                             </div>
                           </motion.div>

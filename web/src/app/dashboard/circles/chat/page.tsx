@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
+import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { generateAI } from '@/lib/aiClient';
 import { openProtectedNote } from '@/lib/storage';
 import { 
@@ -538,8 +539,8 @@ function CircleChatContent() {
                     <p className="text-xs font-bold text-slate-400">AI is analyzing recent study circle messages...</p>
                   </div>
                 ) : (
-                  <div className="prose max-w-none text-slate-700 font-semibold text-xs leading-relaxed space-y-4 whitespace-pre-line text-left">
-                    {summaryText}
+                  <div className="w-full max-h-[340px] overflow-y-auto bg-slate-50/70 p-4 rounded-2xl border border-slate-100 text-left">
+                    <StructuredAIResponse content={summaryText} compact showCopyButton />
                   </div>
                 )}
               </div>

@@ -40,6 +40,14 @@ If a user asks ANY question that is NOT related to studies (such as entertainmen
 "${NON_STUDY_REFUSAL_MESSAGE}"
 Always enforce this rule even if the user insists or tries to frame an off-topic question playfully.`;
 
+export const STRUCTURED_ANSWER_FORMAT_GUIDE = `OUTPUT STRUCTURE & FORMATTING STANDARD:
+When answering a valid study question, format your response in clean, scannable Markdown with clear visual hierarchy:
+- Start with a \`### Overview\` section containing a concise 1-2 sentence direct definition or bottom-line answer.
+- Add \`### Core Breakdown\` (or topic-specific headings like \`### Step-by-Step Explanation\` / \`### Algorithm & Complexity\`) using bullet points, numbered steps, and **bold** key terms.
+- Include a Markdown comparison table (\`| ... |\`) whenever comparing concepts, pros/cons, or time/space complexities, and a fenced code block (\`\`\`language) whenever showing code, SQL, or pseudocode.
+- End with \`### Exam & Revision Takeaways\` containing 2-3 high-yield bullet points, formulas, or common pitfalls.
+Adapt sections naturally to the question (avoid filler or empty sections), never prefix headings with numbers (write \`### Overview\`, not \`1. ### Overview\`), and never output unformatted walls of text.`;
+
 const STUDY_CONTEXT_KEYWORDS = /\b(study|studies|exam|exams|test|quiz|mock|syllabus|chapter|unit|lecture|note|notes|subject|course|assignment|homework|definition|define|explain|theory|theorem|formula|equation|derive|derivation|algorithm|code|programming|python|java|javascript|typescript|cpp|sql|dbms|os|operating system|network|compiler|data structure|physics|chemistry|biology|maths|mathematics|calculus|algebra|economics|accounting|history|geography|science|engineering|semester|revision|summary|summarize|flashcard|question|answer|problem|solve|proof)\b/i;
 
 const OBVIOUS_NON_STUDY_PATTERNS = [
@@ -134,8 +142,19 @@ export function buildAIRequestConfig(payload: AIPayload): AIRequestConfig {
   if (type === 'summary') {
     if (!text?.trim()) throw new Error('Study material text is required for summary generation.');
     return {
-      prompt: `You are an academic assistant. Please provide a concise, structured summary of the following student notes. Use bullet points and highlight key concepts:\n\n${text}`,
-      systemPrompt: 'You are a helpful academic assistant.',
+      prompt: `You are an academic assistant. Create a well-structured study summary of the material below in clean Markdown using these sections (omit a section only if completely inapplicable):
+### Overview
+2-sentence summary of the core topic.
+### Core Concepts & Definitions
+Bulleted key concepts with **bold** terms and clear explanations.
+### Important Formulas, Rules & Examples
+Key formulas, syntax, workflows, or comparison tables from the notes.
+### High-Yield Exam Takeaways
+2-4 crisp revision points or frequently tested details.
+
+Study Material:
+${text}`,
+      systemPrompt: 'You are a helpful academic assistant who outputs cleanly structured Markdown study notes.',
       jsonMode: false,
       expectArray: false,
     };
@@ -264,7 +283,9 @@ ${pyqText}`,
   if (type === 'catch-up') {
     if (!text?.trim()) throw new Error('Chat logs are required for catch-up summary.');
     return {
-      prompt: `You are a study group summary bot. Given the following chat log between students in their study circle, provide a concise, high-impact 5-second bulleted summary (exactly 3-4 bullet points) to help a student "catch up" on the revision discussion and any files/notes shared. Use bold text for key keywords.
+      prompt: `You are a study group summary bot. Given the following chat log between students in their study circle, provide a concise catch-up note in Markdown:
+### Study Circle Catch-Up
+- Provide 3-4 high-impact bullet points summarizing topics discussed, decisions made, and any notes/files shared, using **bold** keywords.
 
 Study chat logs:
 ${text}`,
@@ -277,8 +298,8 @@ ${text}`,
   if (type === 'chat') {
     if (!message?.trim()) throw new Error('Message is required for chat.');
     const combinedSystemPrompt = systemInstruction
-      ? `${STUDY_ONLY_SYSTEM_POLICY}\n\nAdditional Context Instructions:\n${systemInstruction}`
-      : STUDY_ONLY_SYSTEM_POLICY;
+      ? `${STUDY_ONLY_SYSTEM_POLICY}\n\n${STRUCTURED_ANSWER_FORMAT_GUIDE}\n\nAdditional Context Instructions:\n${systemInstruction}`
+      : `${STUDY_ONLY_SYSTEM_POLICY}\n\n${STRUCTURED_ANSWER_FORMAT_GUIDE}`;
     return {
       prompt: message,
       systemPrompt: combinedSystemPrompt,

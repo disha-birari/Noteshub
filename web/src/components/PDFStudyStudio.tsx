@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { generateAI } from '@/lib/aiClient';
+import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { extractTextFromPDF } from '@/lib/pdfParser';
 import { extractTextFromImage } from '@/lib/tesseractParser';
 
@@ -564,8 +565,8 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
                       {copiedSummary ? 'Copied' : 'Copy'}
                     </button>
                   </div>
-                  <div className="bg-white p-5 rounded-2xl border border-slate-200 text-xs font-medium text-slate-700 leading-relaxed whitespace-pre-line max-h-[420px] overflow-y-auto">
-                    {summaryOutput}
+                  <div className="bg-white p-5 rounded-2xl border border-slate-200 max-h-[460px] overflow-y-auto">
+                    <StructuredAIResponse content={summaryOutput} compact />
                   </div>
                 </div>
               )}
