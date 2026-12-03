@@ -15,7 +15,7 @@ import {
   ArrowLeft,
   Trash2,
 } from 'lucide-react';
-import { uploadFile } from '@/lib/storage';
+import { checkIsAdminRole, openProtectedNote, uploadFile } from '@/lib/storage';
 import { Button } from './ui/button';
 import UniversitySelect from './UniversitySelect';
 import { verifyRealUniversity } from '@/lib/universities';
@@ -35,7 +35,6 @@ import {
   formatSubjectLabel,
   getCurriculumSubjectSuggestions,
   MAX_NOTE_SIZE_BYTES,
-  openSafeExternalUrl,
   validateNoteUploadInput,
 } from '@/lib/noteUtils';
 
@@ -205,6 +204,8 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
     setGlobalError('');
     setSubmitting(true);
 
+    const isAdmin = await checkIsAdminRole();
+
     // Phase 1: Verify all items' required Details, content hashes, & duplicate constraints before uploading anything
     const batchKeys = new Set<string>();
     const batchHashes = new Set<string>();
@@ -290,6 +291,8 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
           semester: validated.semester,
           subject: validated.subject,
           title: validated.title,
+          userId: user.uid,
+          isAdmin,
           contentHash: item.contentHash,
           textHash,
           visualHash,
@@ -349,6 +352,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
           description: finalDesc || undefined,
           textHash: meta?.textHash ?? item.textHash,
           visualHash: meta?.visualHash ?? item.visualHash,
+          status: isAdmin ? 'published' : 'pending',
           userId: user.uid,
         });
 
@@ -724,9 +728,9 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
                     <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-3xl flex items-center justify-center mx-auto border border-emerald-100">
                       <CheckCircle2 size={34} />
                     </div>
-                    <h3 className="text-xl font-black text-slate-900">Notes Verified &amp; Published!</h3>
+                    <h3 className="text-xl font-black text-slate-900">Notes Submitted Privately!</h3>
                     <p className="text-xs text-slate-500 font-medium">
-                      Your documents are now organized under their semester &amp; subject sections with views, likes, and downloads tracking enabled.
+                      Uploaded to a private encrypted bucket with moderation enabled. Pending notes stay private to you &amp; admins until approved and published.
                     </p>
                   </div>
 
@@ -743,13 +747,13 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
                             {item.university ? ` · ${item.university}` : ''}
                           </p>
                         </div>
-                        {item.publishedUrl && (
+                        {item.publishedDocId && (
                           <button
                             type="button"
-                            onClick={() => openSafeExternalUrl(item.publishedUrl)}
+                            onClick={() => void openProtectedNote(item.publishedDocId, item.publishedUrl)}
                             className="px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:text-indigo-600 shrink-0 cursor-pointer"
                           >
-                            Open
+                            Preview (Signed)
                           </button>
                         )}
                       </div>

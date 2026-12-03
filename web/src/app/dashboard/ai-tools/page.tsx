@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'next/navigation';
 import { db } from '@/lib/firebase';
-import { collection, doc, onSnapshot, query } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import Sidebar from '@/components/Sidebar';
 import PDFStudyStudio from '@/components/PDFStudyStudio';
 import UploadNoteModal from '@/components/UploadNoteModal';
@@ -66,8 +66,8 @@ export default function AIToolsPage() {
       }
     );
 
-    // Fetch all shared & uploaded notes so admin semester notes are available in AI Study Center
-    const q = query(collection(db, 'notes'));
+    // Fetch published notes so admin semester notes are available in AI Study Center
+    const q = query(collection(db, 'notes'), where('status', '==', 'published'));
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const allNotes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<NoteItem, 'id'>) }));

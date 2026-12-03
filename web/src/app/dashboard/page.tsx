@@ -33,13 +33,13 @@ import Sidebar from '@/components/Sidebar';
 import UploadNoteModal from '@/components/UploadNoteModal';
 import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
 import { db } from '@/lib/firebase';
-import { doc, collection, onSnapshot } from 'firebase/firestore';
+import { doc, collection, query, where, onSnapshot } from 'firebase/firestore';
 import { incrementView, subscribeLikedNotes, toggleLike, toggleBookmark } from '@/lib/engagement';
 import {
   matchesStructuredNoteSearch,
   matchesSubjectSearch,
-  openSafeExternalUrl,
 } from '@/lib/noteUtils';
+import { openProtectedNote } from '@/lib/storage';
 import { 
   addCustomSubjectToCurriculum,
   subscribeCurriculumProgress,
@@ -159,7 +159,7 @@ export default function DashboardPage() {
           );
 
           if (unsubNotes) unsubNotes();
-          const notesRef = collection(db, 'notes');
+          const notesRef = query(collection(db, 'notes'), where('status', '==', 'published'));
           unsubNotes = onSnapshot(notesRef, (snapshot) => {
             const allNotes = snapshot.docs.map((docSnap) => ({
               id: docSnap.id,
@@ -519,7 +519,7 @@ export default function DashboardPage() {
                               type="button"
                               onClick={() => {
                                 void incrementView(note.id);
-                                openSafeExternalUrl(note.url);
+                                void openProtectedNote(note.id, note.url);
                               }}
                               className="px-2.5 py-1.5 bg-[#1E293B] text-white rounded-lg text-[10px] font-bold cursor-pointer"
                             >
@@ -774,7 +774,7 @@ export default function DashboardPage() {
 
                         <div className="flex items-center gap-2 mt-2">
                           <button 
-                            onClick={() => { incrementView(note.id); openSafeExternalUrl(note.url); }}
+                            onClick={() => { incrementView(note.id); void openProtectedNote(note.id, note.url); }}
                             className="flex-1 h-10 bg-[#1E293B] text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-black transition-all cursor-pointer"
                           >
                             <Eye size={14} /> View Note

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
 import { generateAI } from '@/lib/aiClient';
+import { openProtectedNote } from '@/lib/storage';
 import { 
   Send, 
   Users, 
@@ -29,6 +30,7 @@ import {
   addDoc, 
   setDoc,
   query, 
+  where,
   orderBy, 
   limit,
   onSnapshot, 
@@ -208,7 +210,7 @@ function CircleChatContent() {
     setIsNoteModalOpen(true);
     setLoadingNotes(true);
     try {
-      const q = query(collection(db, 'notes'));
+      const q = query(collection(db, 'notes'), where('status', '==', 'published'));
       const snapshot = await getDocs(q);
       const notes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<ShareableNote, 'id'>) }));
       setMyNotes(notes);
@@ -234,7 +236,7 @@ function CircleChatContent() {
         noteId: note.id,
         noteTitle: note.title,
         noteSubject: note.subject || 'General',
-        noteUrl: note.url
+        ...(note.url ? { noteUrl: note.url } : {})
       });
     } catch (err) {
       console.error("Error sharing note:", err);
@@ -269,15 +271,6 @@ function CircleChatContent() {
       setSummaryText(err instanceof Error ? err.message : "Failed to generate study summary. Please try again.");
     } finally {
       setIsSummarizing(false);
-    }
-  };
-
-  // Safe view shared note URL wrapper (prevents DOM XSS injection)
-  const handleOpenNoteUrl = (url: string) => {
-    if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
-      window.open(url, '_blank');
-    } else {
-      alert("Security alert: Attempted to open an invalid or insecure URL protocol.");
     }
   };
 
@@ -388,7 +381,7 @@ function CircleChatContent() {
                             </div>
                           </div>
                           <button
-                            onClick={() => handleOpenNoteUrl(msg.noteUrl || '')}
+                            onClick={() => void openProtectedNote(msg.noteId, msg.noteUrl)}
                             className="w-full h-10 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-all"
                           >
                             View Note <ChevronRight size={14} />

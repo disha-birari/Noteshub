@@ -10,6 +10,7 @@ import {
   addDoc, 
   onSnapshot, 
   query, 
+  where,
   orderBy,
   serverTimestamp
 } from 'firebase/firestore';
@@ -129,7 +130,7 @@ function BlueprintContent() {
   useEffect(() => {
     if (!user || !mounted) return;
 
-    const q = query(collection(db, 'notes'));
+    const q = query(collection(db, 'notes'), where('status', '==', 'published'));
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const allNotes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<BlueprintNote, 'id'>) }));

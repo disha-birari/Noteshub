@@ -29,9 +29,9 @@ import {
   toggleBookmark,
 } from '@/lib/engagement';
 import { Subject, subscribeCurriculumProgress } from '@/lib/curriculumData';
-import { deleteNoteCompletely } from '@/lib/storage';
+import { deleteNoteCompletely, openProtectedNote } from '@/lib/storage';
 import { useMounted } from '@/hooks/useMounted';
-import { GroupableNote, openSafeExternalUrl } from '@/lib/noteUtils';
+import { GroupableNote } from '@/lib/noteUtils';
 
 interface LibraryUserData {
   branch?: string;
@@ -186,8 +186,8 @@ function LibraryContent() {
       }
     );
 
-    // All shared & semester-wise notes across cloud library
-    const allQuery = collection(db, 'notes');
+    // All published shared & semester-wise notes across cloud library
+    const allQuery = query(collection(db, 'notes'), where('status', '==', 'published'));
     const unsubscribeAll = onSnapshot(
       allQuery,
       (snapshot) => {
@@ -618,7 +618,7 @@ function LibraryContent() {
 
                           <div className="flex items-center gap-2 self-end sm:self-center">
                             <button
-                              onClick={() => openSafeExternalUrl(note.url)}
+                              onClick={() => void openProtectedNote(note.id, note.url)}
                               className="h-10 px-4 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition-all shadow-sm cursor-pointer"
                             >
                               <ExternalLink size={14} /> View Note

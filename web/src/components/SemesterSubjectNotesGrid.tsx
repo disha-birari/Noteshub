@@ -26,8 +26,8 @@ import {
   groupNotesBySemesterAndSubject,
   matchesStructuredNoteSearch,
   normalizeSubjectKey,
-  openSafeExternalUrl,
 } from '@/lib/noteUtils';
+import { openProtectedNote } from '@/lib/storage';
 import {
   incrementDownload,
   incrementView,
@@ -391,9 +391,21 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                                     <FileText size={18} />
                                   </div>
                                   <div className="min-w-0">
-                                    <p className="text-sm font-bold text-[#1E293B] truncate">
-                                      {note.title}
-                                    </p>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <p className="text-sm font-bold text-[#1E293B] truncate">
+                                        {note.title}
+                                      </p>
+                                      {note.status === 'pending' && (
+                                        <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[9px] font-black uppercase">
+                                          Pending Approval (Private)
+                                        </span>
+                                      )}
+                                      {note.status === 'rejected' && (
+                                        <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-black uppercase">
+                                          Rejected
+                                        </span>
+                                      )}
+                                    </div>
                                     <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold text-slate-400 uppercase mt-0.5">
                                       <span className="text-indigo-600">
                                         {note.branch?.toUpperCase() || 'ALL'}
@@ -463,12 +475,18 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                                     <span>{note.likes || 0}</span>
                                   </button>
 
-                                  {showCopyLink && note.url && (
+                                  {showCopyLink && (
                                     <button
                                       type="button"
-                                      onClick={() => handleCopy(note.id, note.url)}
+                                      onClick={() => {
+                                        const shareLink =
+                                          typeof window !== 'undefined'
+                                            ? `${window.location.origin}/dashboard/ai-tools/workspace?noteId=${note.id}`
+                                            : note.id;
+                                        handleCopy(note.id, shareLink);
+                                      }}
                                       className="h-9 px-3 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:text-indigo-600 flex items-center gap-1 cursor-pointer"
-                                      title="Copy public file URL"
+                                      title="Copy workspace note link"
                                     >
                                       {copiedId === note.id ? (
                                         <Check size={14} className="text-emerald-600" />
@@ -509,7 +527,7 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                                         note as unknown as Record<string, unknown>
                                       );
                                       void incrementView(note.id);
-                                      openSafeExternalUrl(note.url);
+                                      void openProtectedNote(note.id, note.url);
                                     }}
                                     className={`h-9 px-3 border rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer ${
                                       downloadedIds.has(note.id)
@@ -525,7 +543,7 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                                     type="button"
                                     onClick={() => {
                                       void incrementView(note.id);
-                                      openSafeExternalUrl(note.url);
+                                      void openProtectedNote(note.id, note.url);
                                     }}
                                     className="h-9 px-3.5 bg-[#1E293B] hover:bg-black text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                                   >
