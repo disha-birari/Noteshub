@@ -124,7 +124,13 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const user = await verifyFirebaseAuth(req);
+    let user: VerifiedFirebaseUser;
+    try {
+      user = await verifyFirebaseAuth(req);
+    } catch (authErr: unknown) {
+      const authMessage = authErr instanceof Error ? authErr.message : String(authErr);
+      return jsonResponse({ error: authMessage || 'Invalid or expired Firebase authentication token.' }, 401);
+    }
     const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
     if (!supabaseUrl || !serviceRoleKey) {
