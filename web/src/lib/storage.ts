@@ -47,7 +47,7 @@ export const uploadFile = async (
     const filePath = `${fileName}`;
 
     // 5. Upload to Supabase Storage
-    const { data, error } = await supabase.storage
+    const { error } = await supabase.storage
       .from(bucket)
       .upload(filePath, file, {
         cacheControl: '3600',
@@ -82,8 +82,9 @@ export const uploadFile = async (
 
     return { publicUrl, docId };
 
-  } catch (error: any) {
-    console.error('Error handling upload:', error.message || error);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error('Error handling upload:', message);
     throw error;
   }
 };

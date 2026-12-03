@@ -1,0 +1,211 @@
+"use client";
+
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@/hooks/useAuth';
+import Sidebar from '@/components/Sidebar';
+import { db } from '@/lib/firebase';
+import { collection, query, orderBy, limit, onSnapshot, doc, getDoc } from 'firebase/firestore';
+import { getCurriculumProgress, Subject } from '@/lib/curriculumData';
+import { Clock, Flame, Timer, Award, BookOpen, Loader2, CheckCircle2 } from 'lucide-react';
+import { formatDistanceToNow } from 'date-fns';
+
+interface ActivityItem {
+  id: string;
+  type: string;
+  mode?: string;
+  durationMinutes?: number;
+  timestamp?: { seconds: number };
+}
+
+export default function ActivityPage() {
+  const { user, loading } = useAuth();
+  const router = useRouter();
+  const [activities, setActivities] = useState<ActivityItem[]>([]);
+  const [loadingActivities, setLoadingActivities] = useState(true);
+  const [streak, setStreak] = useState(1);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+
+  useEffect(() => {
+    if (!loading && !user) {
+      router.push('/auth');
+    }
+  }, [loading, user, router]);
+
+  useEffect(() => {
+    if (!user) return;
+
+    const loadProfileAndStats = async () => {
+      try {
+        const userDoc = await getDoc(doc(db, 'users', user.uid));
+        if (userDoc.exists()) {
+          const data = userDoc.data();
+          const progress = getCurriculumProgress(user.uid, data.branch || 'cse', data.semester || '1');
+          setSubjects(progress);
+        }
+        const statsStr = localStorage.getItem(`user_study_stats_${user.uid}`);
+        if (statsStr) {
+          const stats = JSON.parse(statsStr) as { streak?: number };
+          setStreak(stats.streak || 1);
+        }
+      } catch (err) {
+        console.error('Error loading activity stats:', err);
+      }
+    };
+    loadProfileAndStats();
+
+    const q = query(
+      collection(db, 'users', user.uid, 'activity'),
+      orderBy('timestamp', 'desc'),
+      limit(30)
+    );
+
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const items = snapshot.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ActivityItem, 'id'>),
+        }));
+        setActivities(items);
+        setLoadingActivities(false);
+      },
+      (err) => {
+        console.error('Error fetching activity logs:', err);
+        setLoadingActivities(false);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user]);
+
+  if (loading || !user) {
+    return (
+      <div className="min-h-screen bg-[#F9FAFB] flex items-center justify-center">
+        <Loader2 className="animate-spin text-[#1E293B]" size={40} />
+      </div>
+    );
+  }
+
+  const totalFocusMinutes = activities.reduce(
+    (sum, item) => sum + (item.mode === 'study' ? item.durationMinutes || 0 : 0),
+    0
+  );
+  const completedModules = subjects.reduce(
+    (sum, s) => sum + s.units.filter((u) => u.confidence >= 60).length,
+    0
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] flex">
+      <Sidebar />
+      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10 max-w-5xl mx-auto flex flex-col gap-8">
+        <header>
+          <h1 className="text-3xl font-black text-[#1E293B]">Study Activity</h1>
+          <p className="text-[#64748B] font-medium mt-1">
+            Track your focus sessions, streaks, and curriculum milestones
+          </p>
+        </header>
+
+        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="bg-white p-6 rounded-3xl border border-[#F1F5F9] shadow-sm flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
+              <Flame size={22} />
+            </div>
+            <div>
+              <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">
+                Current Streak
+              </span>
+              <span className="text-2xl font-black text-slate-800">{streak} Days</span>
+            </div>
+          </div>
+
+          <div className="bg-white p-6 rounded-3xl border border-[#F1F5F9] shadow-sm flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <Timer size={22} />
+            </div>
+            <div>
+              <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">
+                Focus Time Logged
+              </span>
+              <span className="text-2xl font-black text-slate-800">{totalFocusMinutes} mins</span>
+            </div>
+          </div>
+
+          <div className="bg-white p-6 rounded-3xl border border-[#F1F5F9] shadow-sm flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <Award size={22} />
+            </div>
+            <div>
+              <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">
+                Modules Mastered
+              </span>
+              <span className="text-2xl font-black text-slate-800">{completedModules} Units</span>
+            </div>
+          </div>
+        </section>
+
+        <section className="bg-white rounded-3xl border border-[#F1F5F9] shadow-sm p-6 lg:p-8">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-base font-bold text-[#1E293B] flex items-center gap-2">
+              <Clock size={18} className="text-indigo-600" />
+              Recent Focus &amp; Study Logs
+            </h2>
+            <button
+              onClick={() => router.push('/dashboard/focus')}
+              className="px-4 py-2 bg-[#1E293B] text-white text-xs font-bold rounded-xl hover:bg-black transition-all cursor-pointer"
+            >
+              Start Focus Session
+            </button>
+          </div>
+
+          {loadingActivities ? (
+            <div className="flex justify-center py-12">
+              <Loader2 className="animate-spin text-slate-300" size={32} />
+            </div>
+          ) : activities.length > 0 ? (
+            <div className="space-y-3">
+              {activities.map((item) => (
+                <div
+                  key={item.id}
+                  className="p-4 rounded-2xl border border-slate-100 bg-slate-50/50 flex items-center justify-between gap-4"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                      <CheckCircle2 size={18} />
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-[#1E293B]">
+                        {item.mode === 'study'
+                          ? 'Completed Pomodoro Focus Session'
+                          : item.mode === 'short'
+                          ? 'Short Break Completed'
+                          : 'Long Break Completed'}
+                      </p>
+                      <p className="text-xs text-[#64748B] font-medium">
+                        Duration: {item.durationMinutes || 25} minutes
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-semibold text-slate-400 shrink-0">
+                    {item.timestamp?.seconds
+                      ? `${formatDistanceToNow(new Date(item.timestamp.seconds * 1000))} ago`
+                      : 'Just now'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="py-14 text-center flex flex-col items-center gap-3 border-2 border-dashed border-slate-200 rounded-2xl">
+              <BookOpen size={32} className="text-slate-300" />
+              <p className="text-sm font-bold text-slate-500">No study sessions logged yet</p>
+              <p className="text-xs text-slate-400 max-w-sm">
+                Complete a session in Focus Space to record your study activity here.
+              </p>
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}

@@ -105,7 +105,7 @@ service cloud.firestore {
 
     // Validate note schema
     function isValidNote(data) {
-      return hasOnlyAllowedFields(data, ['title', 'subject', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'views', 'likes', 'downloads', 'qualityScore']) &&
+      return hasOnlyAllowedFields(data, ['title', 'subject', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'views', 'likes', 'downloads', 'qualityScore', 'description', 'fileName', 'fileType', 'fileSize', 'filePath']) &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 150 &&
              data.subject is string && data.subject.size() > 0 && data.subject.size() <= 100 &&
              data.url is string && data.url.size() > 0 && data.url.size() <= 1000 &&
@@ -114,6 +114,11 @@ service cloud.firestore {
              (!('branch' in data) || (data.branch is string && data.branch.size() <= 50)) &&
              (!('semester' in data) || (data.semester is string && data.semester.size() <= 50)) &&
              (!('year' in data) || (data.year is string && data.year.size() <= 50)) &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 100000)) &&
+             (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 300)) &&
+             (!('fileType' in data) || (data.fileType is string && data.fileType.size() <= 100)) &&
+             (!('fileSize' in data) || (data.fileSize is number && data.fileSize >= 0)) &&
+             (!('filePath' in data) || (data.filePath is string && data.filePath.size() <= 500)) &&
              data.views is number && data.views >= 0 &&
              data.likes is number && data.likes >= 0 &&
              data.downloads is number && data.downloads >= 0 &&
@@ -135,11 +140,15 @@ service cloud.firestore {
 
     // Validate message schema
     function isValidMessage(data) {
-      return hasOnlyAllowedFields(data, ['text', 'senderId', 'senderName', 'senderPhoto', 'createdAt']) &&
+      return hasOnlyAllowedFields(data, ['text', 'senderId', 'senderName', 'senderPhoto', 'createdAt', 'noteId', 'noteTitle', 'noteSubject', 'noteUrl']) &&
              data.text is string && data.text.size() > 0 && data.text.size() <= 5000 &&
              data.senderId is string && data.senderId.size() <= 100 &&
              data.senderName is string && data.senderName.size() <= 100 &&
              (!('senderPhoto' in data) || data.senderPhoto == null || (data.senderPhoto is string && data.senderPhoto.size() <= 2000)) &&
+             (!('noteId' in data) || (data.noteId is string && data.noteId.size() <= 150)) &&
+             (!('noteTitle' in data) || (data.noteTitle is string && data.noteTitle.size() <= 200)) &&
+             (!('noteSubject' in data) || (data.noteSubject is string && data.noteSubject.size() <= 120)) &&
+             (!('noteUrl' in data) || (data.noteUrl is string && data.noteUrl.size() <= 1000)) &&
              data.createdAt is timestamp;
     }
 
@@ -157,7 +166,8 @@ service cloud.firestore {
       // User Bookmarks Subcollection
       match /bookmarks/{bookmarkId} {
         allow read: if isOwner(userId);
-        allow write: if isOwner(userId) && isValidBookmark(request.resource.data);
+        allow create, update: if isOwner(userId) && isValidBookmark(request.resource.data);
+        allow delete: if isOwner(userId);
       }
 
       // User Study Plans Subcollection
@@ -189,7 +199,7 @@ service cloud.firestore {
                       // Case 2: Peer increments stats (views, likes, downloads), locking down all other fields
                       (
                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'likes', 'downloads']) &&
-                        areFieldsUnchanged(['title', 'subject', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'qualityScore']) &&
+                        areFieldsUnchanged(['title', 'subject', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'qualityScore', 'description', 'fileName', 'fileType', 'fileSize', 'filePath']) &&
                         request.resource.data.views is number && request.resource.data.views >= resource.data.views &&
                         request.resource.data.likes is number && request.resource.data.likes >= resource.data.likes &&
                         request.resource.data.downloads is number && request.resource.data.downloads >= resource.data.downloads
@@ -233,6 +243,12 @@ service cloud.firestore {
         allow read: if isAuthenticated();
         allow write: if isAuthenticated() && typingUserId == request.auth.uid;
       }
+    }
+
+    // AI Cache Collection
+    match /aiCache/{cacheId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
     }
 
     // Default deny all other collections

@@ -1,0 +1,316 @@
+export interface ChatHistoryItem {
+  role: string;
+  text?: string;
+  content?: string;
+}
+
+export interface AIPayload {
+  type: string;
+  text?: string;
+  history?: ChatHistoryItem[];
+  message?: string;
+  subject?: string;
+  daysRemaining?: number;
+  branch?: string;
+  semester?: string;
+  syllabusText?: string;
+  pyqText?: string;
+  base64Data?: string;
+  mimeType?: string;
+  systemInstruction?: string;
+}
+
+export interface AIRequestConfig {
+  prompt: string;
+  systemPrompt: string;
+  jsonMode: boolean;
+  expectArray: boolean;
+  history?: ChatHistoryItem[];
+}
+
+export function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+/**
+ * Normalizes chat history for LLM APIs and drops leading assistant/model turns
+ * because Gemini requires the conversation history to start with a user turn.
+ */
+export function sanitizeHistory(history?: ChatHistoryItem[]): { role: 'user' | 'assistant'; content: string }[] {
+  if (!history || history.length === 0) return [];
+
+  const normalized = history
+    .map((m) => ({
+      role: (m.role === 'model' || m.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+      content: (m.content ?? m.text ?? '').trim(),
+    }))
+    .filter((m) => m.content.length > 0);
+
+  while (normalized.length > 0 && normalized[0].role !== 'user') {
+    normalized.shift();
+  }
+
+  return normalized;
+}
+
+/**
+ * Strips markdown code fences and parses JSON reliably, unwrapping single-key array wrappers if needed.
+ */
+export function parseAIJson(rawText: string, expectArray: boolean = false): unknown {
+  let cleaned = rawText.trim();
+  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch && fenceMatch[1]) {
+    cleaned = fenceMatch[1].trim();
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    const startChar = expectArray ? '[' : '{';
+    const endChar = expectArray ? ']' : '}';
+    const startIdx = cleaned.indexOf(startChar);
+    const endIdx = cleaned.lastIndexOf(endChar);
+    if (startIdx !== -1 && endIdx > startIdx) {
+      parsed = JSON.parse(cleaned.slice(startIdx, endIdx + 1));
+    } else {
+      throw new Error('AI returned malformed JSON output.');
+    }
+  }
+
+  if (expectArray && !Array.isArray(parsed) && parsed && typeof parsed === 'object') {
+    const arrayVal = Object.values(parsed as Record<string, unknown>).find((v) => Array.isArray(v));
+    if (arrayVal) return arrayVal;
+  }
+
+  return parsed;
+}
+
+/**
+ * Builds validated prompt, system instruction, and JSON expectations for a given AI request payload.
+ */
+export function buildAIRequestConfig(payload: AIPayload): AIRequestConfig {
+  const { type, text, history, message, subject, daysRemaining, branch, semester, syllabusText, pyqText, systemInstruction } = payload;
+
+  if (type === 'summary') {
+    if (!text?.trim()) throw new Error('Study material text is required for summary generation.');
+    return {
+      prompt: `You are an academic assistant. Please provide a concise, structured summary of the following student notes. Use bullet points and highlight key concepts:\n\n${text}`,
+      systemPrompt: 'You are a helpful academic assistant.',
+      jsonMode: false,
+      expectArray: false,
+    };
+  }
+
+  if (type === 'flashcards') {
+    if (!text?.trim()) throw new Error('Study material text is required for flashcard generation.');
+    return {
+      prompt: `You are an academic flashcard generator. Given the following study material, generate a set of exactly 6-8 high-quality study flashcards.
+Each flashcard must have a concise 'front' (question/concept/term) and a clear, descriptive 'back' (answer/definition/explanation).
+
+Return ONLY a JSON array of objects with the exact schema:
+[
+  { "front": "Question or Term", "back": "Answer or Definition" }
+]
+
+Study material:
+${text}`,
+      systemPrompt: 'You are a helpful academic assistant.',
+      jsonMode: true,
+      expectArray: true,
+    };
+  }
+
+  if (type === 'quiz') {
+    if (!text?.trim()) throw new Error('Study material text is required for quiz generation.');
+    return {
+      prompt: `You are an academic exam generator. Given the following study material, generate a set of exactly 5 high-quality multiple choice questions (MCQs) to test a student's knowledge.
+Each question must have exactly 4 choices, a correct choice index (0 to 3), and a clear rationale explanation.
+
+Return ONLY a JSON array of objects with the exact schema:
+[
+  {
+    "question": "Question text here?",
+    "choices": ["Choice A", "Choice B", "Choice C", "Choice D"],
+    "correctIndex": 0,
+    "rationale": "Explanation of why Choice A is correct."
+  }
+]
+
+Study material:
+${text}`,
+      systemPrompt: 'You are a helpful academic assistant.',
+      jsonMode: true,
+      expectArray: true,
+    };
+  }
+
+  if (type === 'blueprint') {
+    if (!syllabusText?.trim() || !pyqText?.trim()) {
+      throw new Error('Both syllabus text and previous year questions are required for blueprint analysis.');
+    }
+    return {
+      prompt: `You are an academic exam blueprint engineer. Given a Course Syllabus and a set of Previous Year Questions (PYQs), perform a detailed comparative mapping.
+1. Identify units or chapters of the syllabus.
+2. Map the PYQs to these units and calculate the frequency (how many times questions from this unit were asked).
+3. Group chapters into priority tiers: "MUST STUDY" (frequency >= 3 or highly critical), "RECOMMENDED" (frequency 1-2), and "SUPPLEMENTARY" (frequency 0).
+4. Estimate the expected marks weightage percentage for each chapter/unit (make sure the sum matches 100%).
+5. Formulate exactly 3-4 high-probability predicted questions with detailed model answers for the highest priority units.
+
+Return ONLY a JSON object with the exact schema:
+{
+  "subject": "Subject Name",
+  "units": [
+    {
+      "unitNumber": 1,
+      "title": "Unit Title or Chapter Name",
+      "priority": "MUST STUDY",
+      "frequencyCount": 5,
+      "estimatedWeightage": 35,
+      "keyFocusConcepts": ["Concept A", "Concept B"]
+    }
+  ],
+  "predictions": [
+    {
+      "id": "pred_1",
+      "question": "Predicted exam question text?",
+      "estimatedMarks": 10,
+      "unit": "Unit Title or Number",
+      "modelAnswer": "Detailed step-by-step master solution explaining key points needed to score full marks."
+    }
+  ],
+  "markingSchemeInsights": [
+    "Insight 1 (e.g. Chapter 1 focus is heavily on long-form derivation)",
+    "Insight 2 (e.g. MCQs are mostly from unit 3)"
+  ]
+}
+
+Syllabus Material:
+${syllabusText}
+
+Previous Year Questions (PYQs):
+${pyqText}`,
+      systemPrompt: 'You are an academic exam blueprint engineer.',
+      jsonMode: true,
+      expectArray: false,
+    };
+  }
+
+  if (type === 'catch-up') {
+    if (!text?.trim()) throw new Error('Chat logs are required for catch-up summary.');
+    return {
+      prompt: `You are a study group summary bot. Given the following chat log between students in their study circle, provide a concise, high-impact 5-second bulleted summary (exactly 3-4 bullet points) to help a student "catch up" on the revision discussion and any files/notes shared. Use bold text for key keywords.
+
+Study chat logs:
+${text}`,
+      systemPrompt: 'You are a helpful academic assistant.',
+      jsonMode: false,
+      expectArray: false,
+    };
+  }
+
+  if (type === 'chat') {
+    if (!message?.trim()) throw new Error('Message is required for chat.');
+    return {
+      prompt: message,
+      systemPrompt: systemInstruction || 'You are a helpful academic assistant.',
+      jsonMode: false,
+      expectArray: false,
+      history,
+    };
+  }
+
+  if (type === 'planner') {
+    if (!subject?.trim() || !daysRemaining || daysRemaining <= 0) {
+      throw new Error('Subject and positive daysRemaining are required for study planner.');
+    }
+    return {
+      prompt: `You are an academic study scheduler. Create a day-by-day revision study plan for the subject "${subject}" which is in the "${branch || 'engineering'}" curriculum for semester "${semester || '1'}".
+There are exactly ${daysRemaining} days remaining until the exam. Please distribute standard course topics, revision tasks, and practice exercises evenly across these ${daysRemaining} days.
+
+Each day must have a daily 'title' (focus topic) and a list of 'tasks' (specific actionable study/practice items for that day).
+
+Return ONLY a JSON array of objects with the exact schema:
+[
+  {
+    "day": 1,
+    "title": "Day 1 focus area",
+    "tasks": ["Read Chapter 1", "Solve 5 practice equations", "Review flashcards"]
+  }
+]`,
+      systemPrompt: 'You are an academic study scheduler.',
+      jsonMode: true,
+      expectArray: true,
+    };
+  }
+
+  throw new Error(`Unsupported generation type: ${type}`);
+}
+
+export interface OpenAICompatibleOptions {
+  endpoint: string;
+  apiKey: string;
+  model: string;
+  providerName: string;
+  prompt: string;
+  systemPrompt: string;
+  jsonMode: boolean;
+  history?: ChatHistoryItem[];
+  extraHeaders?: Record<string, string>;
+  maxTokens?: number;
+}
+
+/**
+ * Shared OpenAI-compatible completions caller for Groq and OpenRouter.
+ */
+export async function callOpenAICompatibleProvider(opts: OpenAICompatibleOptions): Promise<string> {
+  if (!opts.apiKey) {
+    throw new Error(`${opts.providerName} API key is not configured.`);
+  }
+
+  const sanitizedHistory = sanitizeHistory(opts.history);
+  const messages = [
+    { role: 'system', content: opts.systemPrompt },
+    ...sanitizedHistory,
+    { role: 'user', content: opts.prompt },
+  ];
+
+  const body: Record<string, unknown> = {
+    model: opts.model,
+    messages,
+    temperature: 0.2,
+  };
+
+  if (opts.maxTokens) {
+    body.max_tokens = opts.maxTokens;
+  }
+
+  if (opts.jsonMode) {
+    body.response_format = { type: 'json_object' };
+  }
+
+  const response = await fetch(opts.endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${opts.apiKey}`,
+      'Content-Type': 'application/json',
+      ...(opts.extraHeaders || {}),
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!response.ok) {
+    const errData = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
+    throw new Error(errData.error?.message || `${opts.providerName} API returned status ${response.status}`);
+  }
+
+  const data = (await response.json()) as {
+    choices?: { message?: { content?: string | null } }[];
+  };
+  const content = data.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error(`${opts.providerName} returned an empty response.`);
+  }
+  return content;
+}

@@ -5,24 +5,24 @@ export const extractTextFromPDF = async (file: File): Promise<string> => {
   // Dynamically import pdfjs-dist only inside browser runtime to avoid SSR compilation crashes (DOMMatrix/window references)
   const pdfjsLib = await import('pdfjs-dist');
 
-  // Set the worker URL dynamically based on the exact matching pdfjs version installed
-  pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
+  // Use bundled worker from /public so pdfjs-dist v5 works reliably without external CDN 404s
+  pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
 
   const arrayBuffer = await file.arrayBuffer();
   const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
   const pdf = await loadingTask.promise;
-  
+
   let fullText = "";
   const maxPages = Math.min(pdf.numPages, 10);
-  
+
   for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
     const page = await pdf.getPage(pageNum);
     const textContent = await page.getTextContent();
     const pageText = textContent.items
-      .map((item: any) => item.str)
+      .map((item) => ('str' in item ? item.str : ''))
       .join(" ");
     fullText += `\n--- Page ${pageNum} ---\n` + pageText;
   }
-  
+
   return fullText.trim();
 };

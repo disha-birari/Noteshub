@@ -7,52 +7,63 @@ import Sidebar from '@/components/Sidebar';
 import { 
   Users, 
   Plus, 
-  MessageSquare, 
   ArrowRight, 
-  Search,
-  Loader2,
-  Lock,
-  Globe
+  Loader2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { db } from '@/lib/firebase';
 import { collection, query, where, onSnapshot, addDoc, serverTimestamp, doc, getDoc } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
+import { useMounted } from '@/hooks/useMounted';
+
+interface CircleUserData {
+  branch?: string;
+  semester?: string;
+}
+
+interface CircleItem {
+  id: string;
+  name: string;
+  description?: string;
+  memberCount?: number;
+}
 
 export default function CirclesPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
-  const [userData, setUserData] = useState<any>(null);
-  const [circles, setCircles] = useState<any[]>([]);
+  const [userData, setUserData] = useState<CircleUserData | null>(null);
+  const [circles, setCircles] = useState<CircleItem[]>([]);
   const [loadingData, setLoadingData] = useState(true);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useMounted();
 
   // New Circle Form
   const [newCircleName, setNewCircleName] = useState('');
   const [newCircleDesc, setNewCircleDesc] = useState('');
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
+    if (mounted && !loading && !user) {
+      router.push('/auth');
+    }
+  }, [mounted, loading, user, router]);
 
   useEffect(() => {
     if (!user || !mounted) return;
 
     const fetchUser = async () => {
       const userDoc = await getDoc(doc(db, 'users', user.uid));
-      if (userDoc.exists()) setUserData(userDoc.data());
+      if (userDoc.exists()) setUserData(userDoc.data() as CircleUserData);
     };
     fetchUser();
 
     // Fetch circles for the user's branch
     const q = query(
       collection(db, 'circles'),
-      where('branch', '==', userData?.branch || 'cse') // Fallback to cse for now
+      where('branch', '==', userData?.branch || 'cse')
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+      const docs = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<CircleItem, 'id'>) }));
       setCircles(docs);
       setLoadingData(false);
     });
@@ -62,16 +73,16 @@ export default function CirclesPage() {
 
   const handleCreateCircle = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCircleName || !user || !userData) return;
+    if (!newCircleName || !user) return;
 
     try {
       await addDoc(collection(db, 'circles'), {
         name: newCircleName,
         description: newCircleDesc,
-        branch: userData.branch,
-        semester: userData.semester,
+        branch: userData?.branch || 'cse',
+        semester: userData?.semester || '1',
         createdBy: user.uid,
-        creatorName: user.displayName,
+        creatorName: user.displayName || user.email?.split('@')[0] || 'Student',
         memberCount: 1,
         createdAt: serverTimestamp()
       });

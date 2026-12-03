@@ -55,7 +55,7 @@ export const toggleLike = async (noteId: string) => {
  * Toggles a bookmark for a note
  */
 
-export const toggleBookmark = async (userId: string, noteId: string, noteData: any) => {
+export const toggleBookmark = async (userId: string, noteId: string, noteData: Record<string, unknown>) => {
   try {
     const bookmarkRef = doc(db, 'users', userId, 'bookmarks', noteId);
     const docSnap = await getDoc(bookmarkRef);

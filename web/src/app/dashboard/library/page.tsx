@@ -18,29 +18,43 @@ import {
   Target, 
   Calendar, 
   Award,
-  ChevronRight,
-  Sparkles
+  ChevronRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import UploadNoteModal from '@/components/UploadNoteModal';
 import Sidebar from '@/components/Sidebar';
 import { toggleBookmark } from '@/lib/engagement';
+import { useMounted } from '@/hooks/useMounted';
+
+interface LibraryUserData {
+  branch?: string;
+  semester?: string;
+}
+
+interface LibraryNote {
+  id: string;
+  title?: string;
+  subject?: string;
+  semester?: string;
+  url?: string;
+  bookmarkedAt?: { seconds?: number } | string;
+}
 
 export default function LibraryPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
 
   // Core Page States
-  const [userData, setUserData] = useState<any>(null);
-  const [myNotes, setMyNotes] = useState<any[]>([]);
-  const [savedNotes, setSavedNotes] = useState<any[]>([]);
+  const [userData, setUserData] = useState<LibraryUserData | null>(null);
+  const [myNotes, setMyNotes] = useState<LibraryNote[]>([]);
+  const [savedNotes, setSavedNotes] = useState<LibraryNote[]>([]);
   
   // Tabs and Loaders
   const [activeSubTab, setActiveSubTab] = useState<'uploaded' | 'saved'>('uploaded');
   const [loadingUploaded, setLoadingUploaded] = useState(true);
   const [loadingSaved, setLoadingSaved] = useState(true);
   
-  const [mounted, setMounted] = useState(false);
+  const mounted = useMounted();
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
 
   // Mock Study Stats
@@ -55,8 +69,10 @@ export default function LibraryPage() {
   ];
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
+    if (mounted && !loading && !user) {
+      router.push('/auth');
+    }
+  }, [mounted, loading, user, router]);
 
   useEffect(() => {
     if (!user || !mounted) return;
@@ -65,7 +81,7 @@ export default function LibraryPage() {
     const fetchUserData = async () => {
       const userDoc = await getDoc(doc(db, 'users', user.uid));
       if (userDoc.exists()) {
-        setUserData(userDoc.data());
+        setUserData(userDoc.data() as LibraryUserData);
       }
     };
     fetchUserData();
@@ -76,7 +92,7 @@ export default function LibraryPage() {
       where('uploadedBy', '==', user.uid)
     );
     const unsubscribeUploaded = onSnapshot(uploadedQuery, (snapshot) => {
-      const notes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+      const notes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<LibraryNote, 'id'>) }));
       setMyNotes(notes);
       setLoadingUploaded(false);
     }, (err) => {
@@ -87,7 +103,7 @@ export default function LibraryPage() {
     // Ingest student's bookmarked saved notes
     const savedQuery = collection(db, 'users', user.uid, 'bookmarks');
     const unsubscribeSaved = onSnapshot(savedQuery, (snapshot) => {
-      const notes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+      const notes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<LibraryNote, 'id'>) }));
       setSavedNotes(notes);
       setLoadingSaved(false);
     }, (err) => {
@@ -122,11 +138,13 @@ export default function LibraryPage() {
   };
 
   // Smart Deck Active-Recall Time Parser
-  const getRecallAlert = (bookmarkedAt: any) => {
+  const getRecallAlert = (bookmarkedAt: LibraryNote['bookmarkedAt']) => {
     if (!bookmarkedAt) return null;
     
     // Parse firebase timestamp or string safely
-    const date = bookmarkedAt.seconds ? new Date(bookmarkedAt.seconds * 1000) : new Date(bookmarkedAt);
+    const date = typeof bookmarkedAt === 'object' && bookmarkedAt.seconds
+      ? new Date(bookmarkedAt.seconds * 1000)
+      : new Date(bookmarkedAt as string);
     const diffTime = Math.abs(new Date().getTime() - date.getTime());
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
     
@@ -227,7 +245,7 @@ export default function LibraryPage() {
         </div>
 
         {/* Tab Selection panel */}
-        <div className="flex gap-6 border-b border-slate-150 mb-6 shrink-0">
+        <div className="flex gap-6 border-b border-slate-200 mb-6 shrink-0">
           <button
             onClick={() => setActiveSubTab('uploaded')}
             className={`pb-3.5 text-xs font-black uppercase tracking-widest relative cursor-pointer transition-all ${
@@ -386,7 +404,7 @@ export default function LibraryPage() {
                           <div className="pt-2 border-t border-slate-50 flex items-center">
                             {isTimeAlert ? (
                               <div 
-                                onClick={() => router.push(`/dashboard/ai-tools/quiz?noteId=${note.id}`)}
+                                onClick={() => router.push(`/dashboard/ai-tools/workspace?tab=quiz&noteId=${note.id}`)}
                                 className={alertData.color}
                               >
                                 <span>{alertData.text}</span>

@@ -75,6 +75,7 @@ export default function LandingPage() {
               <Button 
                 variant="outline"
                 className="h-14 px-8 bg-white text-[#1E293B] text-base font-bold rounded-xl border-2 border-[#E2E8F0] hover:bg-[#F8FAFC] transition-all"
+                onClick={() => document.getElementById('smart-scan')?.scrollIntoView({ behavior: 'smooth' })}
               >
                 Watch Demo
               </Button>
@@ -149,7 +150,7 @@ export default function LandingPage() {
         </section>
 
         {/* Smart-Scan Preview */}
-        <section className="py-12 md:py-24 border-t border-[#F1F5F9] grid lg:grid-cols-2 gap-10 md:gap-20 items-center">
+        <section id="smart-scan" className="py-12 md:py-24 border-t border-[#F1F5F9] grid lg:grid-cols-2 gap-10 md:gap-20 items-center">
           <div className="flex gap-6 items-stretch">
              {/* Raw Input Mock */}
              <div className="flex-1 flex flex-col gap-4">
@@ -168,8 +169,8 @@ export default function LandingPage() {
              {/* Smart Output Mock */}
              <div className="flex-1 flex flex-col gap-4 pt-12">
                 <div className="aspect-[3/4] bg-white border border-[#DBEAFE] rounded-2xl shadow-xl overflow-hidden p-6 flex flex-col gap-3">
-                   {[1, 2, 3].map((i) => (
-                      <div key={i} className="h-3 bg-[#F8FAFC] rounded-full" style={{ width: `${Math.random() * 40 + 60}%` }} />
+                   {[85, 72, 94].map((widthPct, i) => (
+                      <div key={i} className="h-3 bg-[#F8FAFC] rounded-full" style={{ width: `${widthPct}%` }} />
                    ))}
                    <div className="my-4 h-24 bg-blue-50 border border-[#DBEAFE] rounded-lg flex items-center justify-center">
                       <span className="material-symbols-outlined text-[#3B82F6] text-3xl">verified</span>
@@ -213,7 +214,7 @@ export default function LandingPage() {
               <span className="text-[14px] font-bold text-[#3B82F6] uppercase tracking-[1.4px]">Collaboration</span>
                <h2 className="text-[28px] md:text-[48px] font-extrabold text-[#1E293B] leading-[1.1]">Study Circles</h2>
                <p className="text-base md:text-[18px] text-[#64748B] max-w-[672px] leading-[1.6] px-4 md:px-0">
-                  Don't study alone. Join live collaborative rooms where students from your courses share real-time insights and materials.
+                  Don&apos;t study alone. Join live collaborative rooms where students from your courses share real-time insights and materials.
                </p>
            </div>
            
@@ -240,15 +241,18 @@ export default function LandingPage() {
                          <div className="w-9 h-9 border-2 border-white rounded-full bg-[#1E293B] flex items-center justify-center text-[10px] font-bold text-white order-last z-10">
                             {circle.users}
                          </div>
-                         <img src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${i + circle.title}`} className="w-9 h-9 border-2 border-white rounded-full bg-slate-100" />
-                         <img src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${i + 99}`} className="w-9 h-9 border-2 border-white rounded-full bg-slate-100" />
+                         <img src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${i + circle.title}`} alt="" className="w-9 h-9 border-2 border-white rounded-full bg-slate-100" />
+                         <img src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${i + 99}`} alt="" className="w-9 h-9 border-2 border-white rounded-full bg-slate-100" />
                       </div>
                    </div>
                    
                    <h3 className="text-[20px] font-bold text-[#1E293B] mb-4">{circle.title}</h3>
                    <p className="text-sm text-[#64748B] leading-[1.6] mb-8">{circle.desc}</p>
                    
-                   <Button className="w-full h-12 bg-[#F8FAFC] text-[#334155] font-bold text-sm border-none hover:bg-[#F1F5F9] transition-all">
+                   <Button
+                     className="w-full h-12 bg-[#F8FAFC] text-[#334155] font-bold text-sm border-none hover:bg-[#F1F5F9] transition-all"
+                     onClick={() => router.push(user ? '/dashboard/circles' : '/auth')}
+                   >
                       Join Circle
                    </Button>
                 </div>
@@ -278,9 +282,9 @@ export default function LandingPage() {
                     <Button 
                       variant="outline" 
                       className="h-16 px-10 bg-transparent border-2 border-white/20 text-white text-[18px] font-bold rounded-2xl hover:bg-white/10 transition-all"
-                      onClick={() => router.push('/marketplace')}
+                      onClick={() => router.push(user ? '/dashboard/library' : '/auth')}
                     >
-                       Browse Marketplace
+                       Browse Notes Library
                     </Button>
                   </div>
               </div>

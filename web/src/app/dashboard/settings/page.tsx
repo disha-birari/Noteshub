@@ -1,0 +1,222 @@
+"use client";
+
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@/hooks/useAuth';
+import Sidebar from '@/components/Sidebar';
+import { db } from '@/lib/firebase';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { cacheUserProfile, resetCurriculumProgress } from '@/lib/curriculumData';
+import { Settings, Save, RotateCcw, Check, Loader2, User } from 'lucide-react';
+
+const BRANCH_OPTIONS = [
+  { id: 'cse', label: 'Computer Science Engineering (CSE)' },
+  { id: 'ee', label: 'Electrical Engineering (EE)' },
+  { id: 'me', label: 'Mechanical Engineering (ME)' },
+  { id: 'civil', label: 'Civil Engineering' },
+  { id: 'chemical', label: 'Chemical Engineering' },
+];
+
+export default function SettingsPage() {
+  const { user, loading } = useAuth();
+  const router = useRouter();
+
+  const [branch, setBranch] = useState('cse');
+  const [year, setYear] = useState('1');
+  const [semester, setSemester] = useState('1');
+  const [loadingProfile, setLoadingProfile] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [savedMessage, setSavedMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    if (!loading && !user) {
+      router.push('/auth');
+    }
+  }, [loading, user, router]);
+
+  useEffect(() => {
+    if (!user) return;
+    const loadProfile = async () => {
+      try {
+        const snap = await getDoc(doc(db, 'users', user.uid));
+        if (snap.exists()) {
+          const data = snap.data();
+          setBranch(data.branch || 'cse');
+          setYear(data.year?.toString() || '1');
+          setSemester(data.semester?.toString() || '1');
+        }
+      } catch (err) {
+        console.error('Error loading user settings:', err);
+      } finally {
+        setLoadingProfile(false);
+      }
+    };
+    loadProfile();
+  }, [user]);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+
+    setSaving(true);
+    setSavedMessage('');
+    setErrorMessage('');
+    try {
+      await setDoc(
+        doc(db, 'users', user.uid),
+        {
+          branch,
+          year,
+          semester,
+          onboardingCompleted: true,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+      cacheUserProfile(user.uid, branch, semester);
+      setSavedMessage('Academic profile updated successfully.');
+    } catch (err) {
+      console.error('Failed to save settings:', err);
+      setErrorMessage('Could not update profile. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleResetProgress = () => {
+    if (!user) return;
+    if (window.confirm('Reset all curriculum confidence meters for your current semester?')) {
+      resetCurriculumProgress(user.uid, branch, semester);
+      setSavedMessage('Curriculum progress reset for current semester.');
+    }
+  };
+
+  if (loading || !user || loadingProfile) {
+    return (
+      <div className="min-h-screen bg-[#F9FAFB] flex items-center justify-center">
+        <Loader2 className="animate-spin text-[#1E293B]" size={40} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] flex">
+      <Sidebar />
+      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10 max-w-3xl mx-auto flex flex-col gap-8">
+        <header>
+          <h1 className="text-3xl font-black text-[#1E293B] flex items-center gap-3">
+            <Settings size={28} className="text-indigo-600" />
+            Account &amp; Curriculum Settings
+          </h1>
+          <p className="text-[#64748B] font-medium mt-1">
+            Manage your academic specialization, semester, and study tracker preferences
+          </p>
+        </header>
+
+        <section className="bg-white rounded-3xl border border-[#F1F5F9] shadow-sm p-6 lg:p-8 flex items-center gap-4">
+          <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <User size={24} />
+          </div>
+          <div className="min-w-0">
+            <h2 className="font-bold text-lg text-[#1E293B] truncate">
+              {user.displayName || 'Student'}
+            </h2>
+            <p className="text-sm text-[#64748B] truncate">{user.email}</p>
+          </div>
+        </section>
+
+        <form
+          onSubmit={handleSave}
+          className="bg-white rounded-3xl border border-[#F1F5F9] shadow-sm p-6 lg:p-8 space-y-6"
+        >
+          <div className="space-y-2">
+            <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">
+              Engineering Branch
+            </label>
+            <select
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+              className="w-full px-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-semibold text-sm"
+            >
+              {BRANCH_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">
+                Academic Year
+              </label>
+              <select
+                value={year}
+                onChange={(e) => setYear(e.target.value)}
+                className="w-full px-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-semibold text-sm"
+              >
+                {['1', '2', '3', '4'].map((y) => (
+                  <option key={y} value={y}>
+                    Year {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">
+                Current Semester
+              </label>
+              <select
+                value={semester}
+                onChange={(e) => setSemester(e.target.value)}
+                className="w-full px-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-semibold text-sm"
+              >
+                {['1', '2', '3', '4', '5', '6', '7', '8'].map((s) => (
+                  <option key={s} value={s}>
+                    Semester {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {savedMessage && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-xs font-bold flex items-center gap-2">
+              <Check size={16} />
+              {savedMessage}
+            </div>
+          )}
+
+          {errorMessage && (
+            <div className="p-3 bg-red-50 border border-red-200 text-red-600 rounded-xl text-xs font-bold">
+              {errorMessage}
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
+            <button
+              type="submit"
+              disabled={saving}
+              className="flex-1 h-12 bg-[#1E293B] hover:bg-black text-white rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+            >
+              {saving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
+              {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetProgress}
+              className="h-12 px-5 border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+            >
+              <RotateCcw size={16} />
+              Reset Progress
+            </button>
+          </div>
+        </form>
+      </main>
+    </div>
+  );
+}

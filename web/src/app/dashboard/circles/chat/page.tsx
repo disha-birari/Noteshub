@@ -11,9 +11,7 @@ import {
   ArrowLeft, 
   MoreVertical, 
   FileText, 
-  Plus,
   Loader2,
-  Info,
   MessageSquare,
   Sparkles,
   Paperclip,
@@ -26,10 +24,10 @@ import { db } from '@/lib/firebase';
 import { 
   doc, 
   getDoc, 
+  getDocs,
   collection, 
   addDoc, 
   setDoc,
-  deleteDoc,
   query, 
   where,
   orderBy, 
@@ -39,14 +37,40 @@ import {
 } from 'firebase/firestore';
 import { formatDistanceToNow } from 'date-fns';
 
+interface CircleDetail {
+  id: string;
+  name: string;
+  memberCount?: number;
+}
+
+interface CircleMessage {
+  id: string;
+  text: string;
+  senderId: string;
+  senderName: string;
+  senderPhoto?: string | null;
+  createdAt?: { seconds: number };
+  noteId?: string;
+  noteTitle?: string;
+  noteSubject?: string;
+  noteUrl?: string;
+}
+
+interface ShareableNote {
+  id: string;
+  title: string;
+  subject?: string;
+  url: string;
+}
+
 function CircleChatContent() {
   const searchParams = useSearchParams();
   const id = searchParams.get('id');
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const router = useRouter();
   
-  const [circle, setCircle] = useState<any>(null);
-  const [messages, setMessages] = useState<any[]>([]);
+  const [circle, setCircle] = useState<CircleDetail | null>(null);
+  const [messages, setMessages] = useState<CircleMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -55,17 +79,25 @@ function CircleChatContent() {
   // Live Typing States
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [isUserTyping, setIsUserTyping] = useState(false);
-  const typingTimeoutRef = useRef<any>(null);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Note Sharing States
   const [isNoteModalOpen, setIsNoteModalOpen] = useState(false);
-  const [myNotes, setMyNotes] = useState<any[]>([]);
+  const [myNotes, setMyNotes] = useState<ShareableNote[]>([]);
   const [loadingNotes, setLoadingNotes] = useState(false);
 
   // AI Summarizer States
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [summaryText, setSummaryText] = useState('');
   const [isSummaryModalOpen, setIsSummaryModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.push('/auth');
+    } else if (!authLoading && user && !id) {
+      router.push('/dashboard/circles');
+    }
+  }, [authLoading, user, id, router]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -78,10 +110,10 @@ function CircleChatContent() {
 
     // Fetch Circle Info
     const fetchCircle = async () => {
-      const docRef = doc(db, 'circles', id as string);
+      const docRef = doc(db, 'circles', id);
       const docSnap = await getDoc(docRef);
       if (docSnap.exists()) {
-        setCircle({ id: docSnap.id, ...docSnap.data() });
+        setCircle({ id: docSnap.id, ...(docSnap.data() as Omit<CircleDetail, 'id'>) });
       } else {
         router.push('/dashboard/circles');
       }
@@ -90,13 +122,13 @@ function CircleChatContent() {
 
     // Listen for messages (paginated descending, reversed on load)
     const q = query(
-      collection(db, 'circles', id as string, 'messages'),
+      collection(db, 'circles', id, 'messages'),
       orderBy('createdAt', 'desc'),
       limit(messageLimit)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any })).reverse();
+      const docs = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<CircleMessage, 'id'>) })).reverse();
       setMessages(docs);
       setLoading(false);
     });
@@ -181,19 +213,18 @@ function CircleChatContent() {
         collection(db, 'notes'),
         where('uploadedBy', '==', user.uid)
       );
-      const unsubscribeNotes = onSnapshot(q, (snapshot) => {
-        const notes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
-        setMyNotes(notes);
-        setLoadingNotes(false);
-      });
+      const snapshot = await getDocs(q);
+      const notes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<ShareableNote, 'id'>) }));
+      setMyNotes(notes);
     } catch (err) {
       console.error("Error loading notes:", err);
+    } finally {
       setLoadingNotes(false);
     }
   };
 
   // Share Note action
-  const handleShareNote = async (note: any) => {
+  const handleShareNote = async (note: ShareableNote) => {
     if (!user || !circle) return;
     setIsNoteModalOpen(false);
 
@@ -236,10 +267,10 @@ function CircleChatContent() {
         type: 'catch-up',
         text: logs
       });
-      setSummaryText(summary);
-    } catch (err: any) {
+      setSummaryText(String(summary));
+    } catch (err: unknown) {
       console.error("AI Summary failed:", err);
-      setSummaryText(err.message || "Failed to generate study summary. Please try again.");
+      setSummaryText(err instanceof Error ? err.message : "Failed to generate study summary. Please try again.");
     } finally {
       setIsSummarizing(false);
     }
@@ -327,7 +358,7 @@ function CircleChatContent() {
               <p className="font-bold">No messages yet. Be the first to start the discussion!</p>
             </div>
           ) : (
-            messages.map((msg, i) => {
+            messages.map((msg) => {
               const isMe = msg.senderId === user?.uid;
               return (
                 <motion.div
@@ -361,7 +392,7 @@ function CircleChatContent() {
                             </div>
                           </div>
                           <button
-                            onClick={() => handleOpenNoteUrl(msg.noteUrl)}
+                            onClick={() => handleOpenNoteUrl(msg.noteUrl || '')}
                             className="w-full h-10 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-all"
                           >
                             View Note <ChevronRight size={14} />

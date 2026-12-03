@@ -7,7 +7,7 @@ import { db } from '@/lib/firebase';
 import { doc, setDoc } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'framer-motion';
 
-import { ChevronRight, ChevronLeft, Check, ArrowRight } from 'lucide-react';
+import { ChevronLeft, Check, ArrowRight } from 'lucide-react';
 import BookLoader from '@/components/BookLoader';
 
 
@@ -296,7 +296,7 @@ export default function QuestionnairePage() {
                     Select your Current Semester
                   </h1>
                   <p className="text-lg text-[#64748B] leading-relaxed">
-                    We'll find notes matching your exact academic level and current subjects.
+                    We&apos;ll find notes matching your exact academic level and current subjects.
                   </p>
                 </div>
 

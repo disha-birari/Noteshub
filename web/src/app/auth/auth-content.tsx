@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   signInWithEmailAndPassword,
@@ -32,11 +32,6 @@ export default function AuthContent({ initialMode = 'login' }: AuthContentProps)
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
-  // Sync mode if initialMode changes
-  useEffect(() => {
-    setIsLogin(initialMode === 'login');
-  }, [initialMode]);
-
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -59,12 +54,13 @@ export default function AuthContent({ initialMode = 'login' }: AuthContentProps)
         }
       }
       router.push('/questionnaire');
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Auth Error:", err);
-      if (err.code === 'auth/invalid-api-key' || err.code === 'auth/network-request-failed') {
+      const authErr = err as { code?: string; message?: string };
+      if (authErr.code === 'auth/invalid-api-key' || authErr.code === 'auth/network-request-failed') {
         setError("Firebase configuration error. Please ensure you have replaced the placeholder API keys in .env.local with your real project keys.");
       } else {
-        setError(err.message);
+        setError(authErr.message || "Authentication failed.");
       }
     } finally {
       setLoading(false);
@@ -82,8 +78,8 @@ export default function AuthContent({ initialMode = 'login' }: AuthContentProps)
     try {
       await sendPasswordResetEmail(auth, email);
       setSuccess("Password reset email sent! Please check your inbox.");
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to send password reset email.");
     } finally {
       setLoading(false);
     }
@@ -93,8 +89,8 @@ export default function AuthContent({ initialMode = 'login' }: AuthContentProps)
     try {
       await signInWithPopup(auth, googleProvider);
       router.push('/questionnaire');
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Google Sign-In failed.");
     }
   };
 

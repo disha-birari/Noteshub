@@ -371,10 +371,10 @@ export const getCurriculumProgress = (userId: string, branch: string, semester: 
  * - Practice Quiz Score: score (0 to 5) scales up to 40% (i.e., (score / 5) * 40%)
  */
 export const calculateUnitConfidence = (unit: Unit): number => {
-  let notesScore = unit.notesReviewed ? 20 : 0;
-  let flashcardsScore = unit.flashcardsReviewed ? 20 : 0;
-  let blueprintScore = unit.blueprintsGenerated > 0 ? 20 : 0;
-  let quizScore = (unit.bestQuizScore / 5) * 40;
+  const notesScore = unit.notesReviewed ? 20 : 0;
+  const flashcardsScore = unit.flashcardsReviewed ? 20 : 0;
+  const blueprintScore = unit.blueprintsGenerated > 0 ? 20 : 0;
+  const quizScore = (unit.bestQuizScore / 5) * 40;
 
   const total = notesScore + flashcardsScore + blueprintScore + quizScore;
   return Math.min(100, Math.max(0, Math.round(total)));
@@ -458,7 +458,7 @@ export const updateActivityStats = (userId: string) => {
   const key = `user_study_stats_${userId}`;
   try {
     const statsStr = localStorage.getItem(key);
-    let stats = statsStr ? JSON.parse(statsStr) : {
+    const stats = statsStr ? JSON.parse(statsStr) : {
       streak: 1,
       lastActive: new Date().toDateString(),
       totalQuizzes: 0,
