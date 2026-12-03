@@ -10,6 +10,7 @@ import { Bookmark, ExternalLink, Trash2, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { toggleBookmark } from '@/lib/engagement';
 import { useMounted } from '@/hooks/useMounted';
+import { openSafeExternalUrl } from '@/lib/noteUtils';
 
 interface SavedNoteItem {
   id: string;
@@ -95,7 +96,7 @@ export default function SavedNotesPage() {
 
                 <div className="flex items-center gap-3">
                   <button 
-                    onClick={() => window.open(note.url, '_blank')}
+                    onClick={() => openSafeExternalUrl(note.url)}
                     className="h-10 px-4 bg-[#1E293B] text-white rounded-xl text-sm font-bold flex items-center gap-2 hover:bg-black transition-all"
                   >
                     <ExternalLink size={16} /> Open Note

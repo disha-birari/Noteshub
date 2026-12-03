@@ -1,15 +1,26 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { useMounted } from '@/hooks/useMounted';
 import Sidebar from '@/components/Sidebar';
+import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
 import { db } from '@/lib/firebase';
-import { collection, deleteDoc, doc, onSnapshot, orderBy, query } from 'firebase/firestore';
-import { uploadFile } from '@/lib/storage';
+import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { deleteNoteCompletely, uploadFile } from '@/lib/storage';
 import { extractTextFromPDF } from '@/lib/pdfParser';
 import { extractTextFromImage } from '@/lib/tesseractParser';
+import {
+  buildNoteDuplicateKey,
+  computeFileHash,
+  formatSubjectLabel,
+  getCurriculumSubjectSuggestions,
+  GroupableNote,
+  MAX_NOTE_SIZE_BYTES,
+  normalizeSubjectKey,
+  validateNoteUploadInput,
+} from '@/lib/noteUtils';
 import {
   Upload,
   FileText,
@@ -17,29 +28,24 @@ import {
   AlertCircle,
   Loader2,
   Trash2,
-  ExternalLink,
   Sparkles,
   ShieldCheck,
-  Copy,
-  Check,
-  Layers
+  Layers,
 } from 'lucide-react';
 
 interface QueuedFile {
   id: string;
   file: File;
+  contentHash: string;
   title: string;
   subject: string;
-  status: 'pending' | 'uploading' | 'done' | 'error';
+  status: 'pending' | 'uploading' | 'done' | 'error' | 'duplicate';
   error?: string;
 }
 
-interface CloudNote {
+interface CloudNote extends GroupableNote {
   id: string;
   title: string;
-  subject?: string;
-  branch?: string;
-  semester?: string;
   url: string;
   uploadedBy?: string;
 }
@@ -67,8 +73,6 @@ export default function AdminUploadPage() {
 
   const [allNotes, setAllNotes] = useState<CloudNote[]>([]);
   const [loadingNotes, setLoadingNotes] = useState(true);
-  const [filterSem, setFilterSem] = useState<string>('all');
-  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
     if (mounted && !loading && !user) {
@@ -99,18 +103,74 @@ export default function AdminUploadPage() {
     return () => unsubscribe();
   }, [user, mounted]);
 
-  const handleFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Combine curriculum subjects + existing Firestore subjects for selected branch/semester
+  const subjectSuggestions = useMemo(() => {
+    const set = new Set<string>(getCurriculumSubjectSuggestions(branch, semester));
+    allNotes.forEach((n) => {
+      if ((n.semester?.toString() || '1') === semester && n.subject) {
+        set.add(formatSubjectLabel(n.subject));
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [branch, semester, allNotes]);
+
+  const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files) return;
     const files = Array.from(e.target.files);
-    const items: QueuedFile[] = files.map((file, idx) => ({
-      id: `${Date.now()}-${idx}-${file.name}`,
-      file,
-      title: file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
-      subject: defaultSubject.trim() || 'General',
-      status: 'pending',
-    }));
-    setQueue((prev) => [...prev, ...items]);
     e.target.value = '';
+
+    const subjectValue = formatSubjectLabel(defaultSubject || 'General');
+    const existingHashesInSem = new Set(
+      allNotes
+        .filter((n) => {
+          const sameSem = (n.semester?.toString() || '1') === semester;
+          const nb = (n.branch || 'general').toLowerCase();
+          return sameSem && (nb === branch || nb === 'all' || branch === 'all');
+        })
+        .map((n) => n.contentHash)
+        .filter(Boolean)
+    );
+    const queuedHashes = new Set(queue.map((q) => q.contentHash));
+
+    const newItems: QueuedFile[] = [];
+    for (let idx = 0; idx < files.length; idx++) {
+      const file = files[idx];
+      const baseTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
+      let contentHash = '';
+      try {
+        contentHash = await computeFileHash(file);
+      } catch {
+        contentHash = `${file.name}:${file.size}:${file.lastModified}`;
+      }
+
+      let status: QueuedFile['status'] = 'pending';
+      let error: string | undefined;
+
+      if (file.size <= 0) {
+        status = 'error';
+        error = 'Empty file (0 bytes).';
+      } else if (file.size > MAX_NOTE_SIZE_BYTES) {
+        status = 'error';
+        error = 'Exceeds 25MB size limit.';
+      } else if (existingHashesInSem.has(contentHash) || queuedHashes.has(contentHash)) {
+        status = 'duplicate';
+        error = 'Duplicate file already exists or queued.';
+      } else {
+        queuedHashes.add(contentHash);
+      }
+
+      newItems.push({
+        id: `${Date.now()}-${idx}-${file.name}`,
+        file,
+        contentHash,
+        title: baseTitle,
+        subject: subjectValue,
+        status,
+        error,
+      });
+    }
+
+    setQueue((prev) => [...prev, ...newItems]);
   };
 
   const updateQueueItem = (id: string, patch: Partial<QueuedFile>) => {
@@ -126,9 +186,42 @@ export default function AdminUploadPage() {
 
     setUploadingAll(true);
     const year = Math.ceil(Math.max(1, Number(semester) || 1) / 2).toString();
+    const seenBatchKeys = new Set<string>();
+    const seenBatchHashes = new Set<string>();
 
     for (const item of queue) {
-      if (item.status === 'done') continue;
+      if (item.status === 'done' || item.status === 'duplicate') continue;
+
+      const resolvedSubject = formatSubjectLabel(item.subject || defaultSubject || 'General');
+      const resolvedTitle = item.title.trim() || item.file.name;
+      const dupKey = buildNoteDuplicateKey(branch, semester, resolvedSubject, resolvedTitle);
+
+      if (seenBatchHashes.has(item.contentHash) || seenBatchKeys.has(dupKey)) {
+        updateQueueItem(item.id, {
+          status: 'duplicate',
+          error: 'Duplicate item inside this upload batch.',
+        });
+        continue;
+      }
+
+      try {
+        validateNoteUploadInput({
+          file: item.file,
+          title: resolvedTitle,
+          subject: resolvedSubject,
+          branch,
+          semester,
+        });
+      } catch (validationErr: unknown) {
+        updateQueueItem(item.id, {
+          status: 'error',
+          error: validationErr instanceof Error ? validationErr.message : String(validationErr),
+        });
+        continue;
+      }
+
+      seenBatchKeys.add(dupKey);
+      seenBatchHashes.add(item.contentHash);
       updateQueueItem(item.id, { status: 'uploading', error: undefined });
 
       try {
@@ -146,8 +239,8 @@ export default function AdminUploadPage() {
         }
 
         await uploadFile(item.file, {
-          title: item.title.trim() || item.file.name,
-          subject: item.subject.trim() || defaultSubject.trim() || 'General',
+          title: resolvedTitle,
+          subject: resolvedSubject,
           branch,
           semester,
           year,
@@ -158,27 +251,22 @@ export default function AdminUploadPage() {
         updateQueueItem(item.id, { status: 'done' });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        updateQueueItem(item.id, { status: 'error', error: msg });
+        const isDup = msg.toLowerCase().includes('duplicate');
+        updateQueueItem(item.id, { status: isDup ? 'duplicate' : 'error', error: msg });
       }
     }
 
     setUploadingAll(false);
   };
 
-  const handleDeleteNote = async (noteId: string) => {
-    if (!window.confirm('Delete this note from Cloud Firestore?')) return;
+  const handleDeleteNote = async (note: CloudNote) => {
+    if (!window.confirm(`Delete "${note.title}" from Cloud Firestore & Storage?`)) return;
     try {
-      await deleteDoc(doc(db, 'notes', noteId));
+      await deleteNoteCompletely(note.id, note.filePath);
     } catch (err) {
       console.error('Failed to delete note:', err);
       alert('Only the uploader of this note can delete it under Firestore rules.');
     }
-  };
-
-  const handleCopyUrl = (id: string, url: string) => {
-    navigator.clipboard.writeText(url);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 1500);
   };
 
   if (!mounted || loading || !user) {
@@ -189,8 +277,7 @@ export default function AdminUploadPage() {
     );
   }
 
-  const filteredNotes =
-    filterSem === 'all' ? allNotes : allNotes.filter((n) => n.semester?.toString() === filterSem);
+  const readyCount = queue.filter((q) => q.status === 'pending' || q.status === 'error').length;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex">
@@ -203,7 +290,7 @@ export default function AdminUploadPage() {
             </span>
             <h1 className="text-3xl font-black">Semester-Wise Notes Uploader</h1>
             <p className="text-slate-300 text-sm max-w-2xl">
-              Bulk-upload PDF and image notes organized by branch and semester. Files are stored in public Supabase Cloud Storage and indexed in Firestore so students see them from anywhere.
+              Organize and publish notes strictly by Semester and Subject (for example, all Computer Graphics notes grouped in Semester {semester}). Duplicate files and duplicate titles are blocked automatically.
             </p>
           </div>
           <div className="px-4 py-3 bg-white/10 border border-white/10 rounded-2xl text-right shrink-0">
@@ -242,14 +329,22 @@ export default function AdminUploadPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">Default Subject (for batch)</label>
+              <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">
+                Subject Section (e.g. Computer Graphics)
+              </label>
               <input
                 type="text"
+                list="admin-subject-suggestions"
                 value={defaultSubject}
                 onChange={(e) => setDefaultSubject(e.target.value)}
-                placeholder="e.g. Data Structures"
+                placeholder="e.g. Computer Graphics"
                 className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-sm outline-none focus:border-indigo-500"
               />
+              <datalist id="admin-subject-suggestions">
+                {subjectSuggestions.map((subName) => (
+                  <option key={subName} value={subName} />
+                ))}
+              </datalist>
             </div>
           </div>
 
@@ -270,15 +365,20 @@ export default function AdminUploadPage() {
               type="file"
               multiple
               accept=".pdf,image/*"
-              onChange={handleFilesSelected}
+              onChange={(e) => void handleFilesSelected(e)}
               className="absolute inset-0 opacity-0 cursor-pointer"
             />
             <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
               <Upload size={22} />
             </div>
             <div className="text-center">
-              <p className="text-sm font-bold text-slate-800">Select multiple Semester {semester} files (PDF, PNG, JPG)</p>
-              <p className="text-xs text-slate-400 font-medium mt-1">Up to 25MB per file • Stored globally in Supabase + Firestore</p>
+              <p className="text-sm font-bold text-slate-800">
+                Select multiple Semester {semester} files
+                {defaultSubject.trim() ? ` for ${formatSubjectLabel(defaultSubject)}` : ''} (PDF, PNG, JPG)
+              </p>
+              <p className="text-xs text-slate-400 font-medium mt-1">
+                Up to 25MB per file • Duplicate files &amp; duplicate titles automatically blocked
+              </p>
             </div>
           </div>
 
@@ -300,157 +400,118 @@ export default function AdminUploadPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={uploadingAll}
-                    onClick={handleUploadAll}
+                    disabled={uploadingAll || readyCount === 0}
+                    onClick={() => void handleUploadAll()}
                     className="px-5 py-2.5 bg-[#1E293B] hover:bg-black text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
                   >
                     {uploadingAll ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-                    {uploadingAll ? 'Uploading...' : `Publish ${queue.filter((q) => q.status !== 'done').length} Notes`}
+                    {uploadingAll ? 'Uploading...' : `Publish ${readyCount} Notes`}
                   </button>
                 </div>
               </div>
 
               <div className="space-y-2.5">
-                {queue.map((item) => (
-                  <div
-                    key={item.id}
-                    className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/40 flex flex-col md:flex-row items-stretch md:items-center gap-3"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0 md:w-1/4">
-                      <FileText size={16} className="text-indigo-500 shrink-0" />
-                      <span className="text-xs font-semibold text-slate-600 truncate">{item.file.name}</span>
+                {queue.map((item) => {
+                  const duplicateInCloud = allNotes.some(
+                    (n) =>
+                      (n.semester?.toString() || '1') === semester &&
+                      normalizeSubjectKey(n.subject || '') === normalizeSubjectKey(item.subject) &&
+                      (n.title || '').trim().toLowerCase() === item.title.trim().toLowerCase()
+                  );
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/40 flex flex-col md:flex-row items-stretch md:items-center gap-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 md:w-1/4">
+                        <FileText size={16} className="text-indigo-500 shrink-0" />
+                        <span className="text-xs font-semibold text-slate-600 truncate">{item.file.name}</span>
+                      </div>
+                      <input
+                        type="text"
+                        value={item.title}
+                        disabled={item.status === 'uploading' || item.status === 'done'}
+                        onChange={(e) => updateQueueItem(item.id, { title: e.target.value, status: item.status === 'duplicate' ? 'pending' : item.status })}
+                        placeholder="Note Title"
+                        className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                      />
+                      <input
+                        type="text"
+                        list="admin-subject-suggestions"
+                        value={item.subject}
+                        disabled={item.status === 'uploading' || item.status === 'done'}
+                        onChange={(e) => updateQueueItem(item.id, { subject: e.target.value, status: item.status === 'duplicate' ? 'pending' : item.status })}
+                        placeholder="Subject"
+                        className="md:w-48 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                      />
+                      <div className="flex items-center justify-between md:justify-end gap-2 shrink-0">
+                        {item.status === 'pending' && !duplicateInCloud && (
+                          <span className="text-[10px] font-black text-slate-400 uppercase px-2 py-1 bg-slate-100 rounded-lg">Ready</span>
+                        )}
+                        {(item.status === 'duplicate' || (item.status === 'pending' && duplicateInCloud)) && (
+                          <span
+                            className="text-[10px] font-black text-amber-700 px-2 py-1 bg-amber-50 border border-amber-200 rounded-lg flex items-center gap-1"
+                            title={item.error || 'Duplicate note already exists in this semester & subject'}
+                          >
+                            <AlertCircle size={10} /> Duplicate
+                          </span>
+                        )}
+                        {item.status === 'uploading' && (
+                          <span className="text-[10px] font-black text-indigo-600 uppercase px-2 py-1 bg-indigo-50 rounded-lg flex items-center gap-1">
+                            <Loader2 size={10} className="animate-spin" /> Uploading
+                          </span>
+                        )}
+                        {item.status === 'done' && (
+                          <span className="text-[10px] font-black text-emerald-600 uppercase px-2 py-1 bg-emerald-50 rounded-lg flex items-center gap-1">
+                            <CheckCircle2 size={10} /> Live
+                          </span>
+                        )}
+                        {item.status === 'error' && (
+                          <span className="text-[10px] font-black text-rose-600 px-2 py-1 bg-rose-50 rounded-lg flex items-center gap-1" title={item.error}>
+                            <AlertCircle size={10} /> {item.error?.slice(0, 32) || 'Failed'}
+                          </span>
+                        )}
+                        {item.status !== 'uploading' && (
+                          <button
+                            type="button"
+                            onClick={() => removeQueueItem(item.id)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <input
-                      type="text"
-                      value={item.title}
-                      disabled={item.status === 'uploading' || item.status === 'done'}
-                      onChange={(e) => updateQueueItem(item.id, { title: e.target.value })}
-                      placeholder="Note Title"
-                      className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
-                    />
-                    <input
-                      type="text"
-                      value={item.subject}
-                      disabled={item.status === 'uploading' || item.status === 'done'}
-                      onChange={(e) => updateQueueItem(item.id, { subject: e.target.value })}
-                      placeholder="Subject"
-                      className="md:w-44 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
-                    />
-                    <div className="flex items-center justify-between md:justify-end gap-2 shrink-0">
-                      {item.status === 'pending' && (
-                        <span className="text-[10px] font-black text-slate-400 uppercase px-2 py-1 bg-slate-100 rounded-lg">Ready</span>
-                      )}
-                      {item.status === 'uploading' && (
-                        <span className="text-[10px] font-black text-indigo-600 uppercase px-2 py-1 bg-indigo-50 rounded-lg flex items-center gap-1">
-                          <Loader2 size={10} className="animate-spin" /> Uploading
-                        </span>
-                      )}
-                      {item.status === 'done' && (
-                        <span className="text-[10px] font-black text-emerald-600 uppercase px-2 py-1 bg-emerald-50 rounded-lg flex items-center gap-1">
-                          <CheckCircle2 size={10} /> Live
-                        </span>
-                      )}
-                      {item.status === 'error' && (
-                        <span className="text-[10px] font-black text-rose-600 px-2 py-1 bg-rose-50 rounded-lg flex items-center gap-1" title={item.error}>
-                          <AlertCircle size={10} /> {item.error?.slice(0, 30) || 'Failed'}
-                        </span>
-                      )}
-                      {item.status !== 'uploading' && (
-                        <button
-                          type="button"
-                          onClick={() => removeQueueItem(item.id)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
         </section>
 
-        {/* Live Semester-Wise Inventory */}
-        <section className="bg-white rounded-3xl border border-slate-100 shadow-sm p-6 lg:p-8 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        {/* Live Semester -> Subject Organized Inventory */}
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-[#1E293B] flex items-center gap-2">
               <Layers size={18} className="text-indigo-600" />
-              Published Notes Across All Semesters
+              Published Notes Arranged by Semester &amp; Subject
             </h2>
-            <div className="flex flex-wrap gap-1.5">
-              {['all', '1', '2', '3', '4', '5', '6', '7', '8'].map((sem) => (
-                <button
-                  key={sem}
-                  onClick={() => setFilterSem(sem)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
-                    filterSem === sem
-                      ? 'bg-[#1E293B] text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {sem === 'all' ? 'All' : `Sem ${sem}`}
-                </button>
-              ))}
-            </div>
           </div>
 
           {loadingNotes ? (
-            <div className="flex justify-center py-12">
+            <div className="flex justify-center py-12 bg-white rounded-3xl border border-slate-100">
               <Loader2 className="animate-spin text-slate-300" size={32} />
             </div>
-          ) : filteredNotes.length > 0 ? (
-            <div className="space-y-3">
-              {filteredNotes.map((note) => (
-                <div
-                  key={note.id}
-                  className="p-4 rounded-2xl border border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-                >
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-[#1E293B] truncate">{note.title}</h3>
-                    <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] font-black uppercase tracking-wider text-slate-400">
-                      <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-md">
-                        {note.branch?.toUpperCase() || 'ALL'}
-                      </span>
-                      <span className="px-2 py-0.5 bg-slate-100 text-slate-600 rounded-md">
-                        Sem {note.semester || '1'}
-                      </span>
-                      <span>{note.subject || 'General'}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      onClick={() => handleCopyUrl(note.id, note.url)}
-                      className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:text-indigo-600 flex items-center gap-1 cursor-pointer"
-                      title="Copy public file URL"
-                    >
-                      {copiedId === note.id ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
-                      {copiedId === note.id ? 'Copied' : 'Link'}
-                    </button>
-                    <button
-                      onClick={() => window.open(note.url, '_blank')}
-                      className="px-3 py-2 bg-[#1E293B] text-white rounded-xl text-xs font-bold hover:bg-black flex items-center gap-1 cursor-pointer"
-                    >
-                      <ExternalLink size={14} /> Open
-                    </button>
-                    {note.uploadedBy === user.uid && (
-                      <button
-                        onClick={() => handleDeleteNote(note.id)}
-                        className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
-                        title="Delete note"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
           ) : (
-            <div className="py-12 text-center border-2 border-dashed border-slate-200 rounded-2xl text-slate-400 text-sm font-semibold">
-              No notes published for this semester filter yet.
-            </div>
+            <SemesterSubjectNotesGrid
+              notes={allNotes}
+              currentUserId={user.uid}
+              showCopyLink
+              onOpenAI={(note) => router.push(`/dashboard/ai-tools/workspace?noteId=${note.id}`)}
+              onDelete={(note) => void handleDeleteNote(note)}
+              emptyMessage="No notes published for this semester or subject filter yet."
+            />
           )}
         </section>
       </main>
