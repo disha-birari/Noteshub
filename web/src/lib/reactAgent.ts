@@ -27,6 +27,7 @@ export interface EnrichedWebContext {
 
 export interface ReActAgentResult {
   steps: ReActStep[];
+  detectedSubject: string;
   lectureSummary: string;
   actionItems: DetectedActionItem[];
   enrichedContext: EnrichedWebContext[];
@@ -37,19 +38,34 @@ export interface ReActAgentResult {
 interface ExtractedAnalysis {
   summary?: string;
   subject?: string;
-  actionItems?: Array<{
-    title?: string;
-    subject?: string;
-    dueDate?: string;
-    type?: string;
-  }>;
+  actionItems?: Array<
+    | string
+    | {
+        title?: string;
+        subject?: string;
+        dueDate?: string;
+        type?: string;
+      }
+  >;
   missingConcepts?: string[];
 }
 
 function defaultFutureDate(daysAhead: number = 7): string {
   const d = new Date();
   d.setDate(d.getDate() + daysAhead);
-  return d.toISOString().split('T')[0];
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function computeLocalDaysRemaining(dueDate: string): number {
+  const parts = dueDate.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return 7;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(parts[0], parts[1] - 1, parts[2]);
+  return Math.max(1, Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)));
 }
 
 function sanitizePlanId(name: string): string {
@@ -163,11 +179,11 @@ export async function runVoiceReActAgent(params: {
   subjectHint?: string;
   branch?: string;
   semester?: string;
+  excludeNoteId?: string;
   onProgress?: (step: ReActStep) => void;
 }): Promise<ReActAgentResult> {
-  const { userId, transcript, subjectHint, branch = 'cse', semester = '1', onProgress } = params;
+  const { userId, transcript, subjectHint, branch = 'cse', semester = '1', excludeNoteId, onProgress } = params;
   const steps: ReActStep[] = [];
-  const todayIso = new Date().toISOString().split('T')[0];
 
   const pushStep = (thought: string, action: string, observation: string) => {
     const step: ReActStep = { step: steps.length + 1, thought, action, observation };
@@ -176,32 +192,20 @@ export async function runVoiceReActAgent(params: {
   };
 
   // STEP 1: Reason & Extract Structured Action Items + Missing Context
-  const extractionPrompt = `Analyze this lecture transcript (today is ${todayIso}, subject hint: "${subjectHint || 'General'}").
-Return ONLY valid JSON with this exact schema:
-{
-  "summary": "Concise 3-4 sentence study summary of the lecture",
-  "subject": "Detected academic subject name",
-  "actionItems": [
-    {
-      "title": "Homework / Assignment / Exam / Quiz title",
-      "subject": "Subject name",
-      "dueDate": "YYYY-MM-DD",
-      "type": "homework"
-    }
-  ],
-  "missingConcepts": ["Up to 2 technical terms mentioned without full explanation"]
-}
-
-Transcript:
-${transcript.slice(0, 12000)}`;
-
   let parsed: ExtractedAnalysis = {};
+  let extractionNote = '';
   try {
-    const raw = await generateAI({ type: 'chat', message: extractionPrompt });
-    parsed = parseAIJson(String(raw), false) as ExtractedAnalysis;
-  } catch {
+    const raw = await generateAI({
+      type: 'voice-react',
+      text: transcript,
+      subject: subjectHint,
+    });
+    parsed = (typeof raw === 'string' ? parseAIJson(raw, false) : raw) as ExtractedAnalysis;
+  } catch (extractErr) {
+    console.warn('Voice ReAct JSON extraction fallback:', extractErr);
+    extractionNote = ' (fallback heuristic summary used)';
     parsed = {
-      summary: transcript.slice(0, 400),
+      summary: `### Overview\n${transcript.slice(0, 500)}`,
       subject: subjectHint || 'General',
       actionItems: [],
       missingConcepts: [],
@@ -211,20 +215,21 @@ ${transcript.slice(0, 12000)}`;
   const detectedSubject = parsed.subject?.trim() || subjectHint || 'General';
   const rawItems = Array.isArray(parsed.actionItems) ? parsed.actionItems : [];
   const missingConcepts = Array.isArray(parsed.missingConcepts)
-    ? parsed.missingConcepts.slice(0, 2)
+    ? parsed.missingConcepts.map((c) => String(c || '').trim()).filter(Boolean).slice(0, 2)
     : [];
 
   pushStep(
-    `Transcript analyzed for ${detectedSubject}. Found ${rawItems.length} deadline(s) and ${missingConcepts.length} concept(s) needing extra context.`,
+    `Transcript analyzed for ${detectedSubject}. Found ${rawItems.length} deadline(s) and ${missingConcepts.length} concept(s) needing extra context.${extractionNote}`,
     'extract_action_items(transcript)',
-    `Subject: ${detectedSubject}; Deadlines: ${rawItems.map((i) => i.title).join(', ') || 'None'}`
+    `Subject: ${detectedSubject}; Deadlines: ${rawItems.map((i) => i.title).filter(Boolean).join(', ') || 'None'}`
   );
 
   // STEP 2: Vector Search across user's stored note embeddings
   const relatedNotes = await searchUserNoteVectors(
     userId,
     `${detectedSubject} ${parsed.summary || transcript.slice(0, 300)}`,
-    3
+    3,
+    excludeNoteId
   );
 
   pushStep(
@@ -260,7 +265,8 @@ ${transcript.slice(0, 12000)}`;
   const actionItems: DetectedActionItem[] = [];
   let calendarEventsAdded = 0;
 
-  for (const item of rawItems.slice(0, 5)) {
+  for (const rawItem of rawItems.slice(0, 5)) {
+    const item = typeof rawItem === 'string' ? { title: rawItem } : rawItem;
     const title = item.title?.trim() || `${detectedSubject} Task`;
     const itemSubject = item.subject?.trim() || detectedSubject;
     const dueDate =
@@ -276,10 +282,7 @@ ${transcript.slice(0, 12000)}`;
     let addedToPlanner = false;
     try {
       const planId = sanitizePlanId(`${itemSubject}_${title}`);
-      const diffDays = Math.max(
-        1,
-        Math.ceil((new Date(dueDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-      );
+      const diffDays = computeLocalDaysRemaining(dueDate);
       await setDoc(
         doc(db, 'users', userId, 'studyPlans', planId),
         {
@@ -329,6 +332,7 @@ ${transcript.slice(0, 12000)}`;
 
   return {
     steps,
+    detectedSubject,
     lectureSummary: parsed.summary || transcript.slice(0, 500),
     actionItems,
     enrichedContext,
