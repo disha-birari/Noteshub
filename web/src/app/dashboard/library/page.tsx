@@ -10,18 +10,13 @@ import {
   Loader2,
   Plus,
   TrendingUp,
-  FileText,
   ExternalLink,
   Trash2,
-  Folder,
   Bookmark,
   Target,
   Calendar,
   Award,
   ChevronRight,
-  Eye,
-  ThumbsUp,
-  Download,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import UploadNoteModal from '@/components/UploadNoteModal';
@@ -29,12 +24,9 @@ import Sidebar from '@/components/Sidebar';
 import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
 import {
   EngagedNoteSnapshot,
-  incrementDownload,
-  incrementView,
   subscribeDownloadedNotes,
   subscribeLikedNotes,
   toggleBookmark,
-  toggleLike,
 } from '@/lib/engagement';
 import { Subject, subscribeCurriculumProgress } from '@/lib/curriculumData';
 import { deleteNoteCompletely } from '@/lib/storage';
@@ -96,9 +88,7 @@ function LibraryContent() {
   const [loadingUploaded, setLoadingUploaded] = useState(true);
   const [loadingAll, setLoadingAll] = useState(true);
   const [loadingSaved, setLoadingSaved] = useState(true);
-  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [likedItems, setLikedItems] = useState<EngagedNoteSnapshot[]>([]);
-  const [downloadedIds, setDownloadedIds] = useState<Set<string>>(new Set());
   const [downloadedItems, setDownloadedItems] = useState<EngagedNoteSnapshot[]>([]);
 
   const mounted = useMounted();
@@ -282,21 +272,21 @@ function LibraryContent() {
             };
           })
           .filter((exam) => !Number.isNaN(exam.timestamp) && exam.timestamp >= now - 86400000)
-          .sort((a, b) => a.timestamp - b.timestamp)
-          .slice(0, 3)
+          .sort((a, b) => {
+            if (a.timestamp !== b.timestamp) return a.timestamp - b.timestamp;
+            return a.subject.localeCompare(b.subject, undefined, { numeric: true, sensitivity: 'base' });
+          })
           .map(({ id, subject, date, daysLeft }) => ({ id, subject, date, daysLeft }));
         setUpcomingExams(computed);
       },
       (err) => console.error('Error loading exam plans:', err)
     );
 
-    const unsubscribeLiked = subscribeLikedNotes(user.uid, (ids, items) => {
-      setLikedIds(ids);
+    const unsubscribeLiked = subscribeLikedNotes(user.uid, (_ids, items) => {
       setLikedItems(items || []);
     });
 
-    const unsubscribeDownloaded = subscribeDownloadedNotes(user.uid, (ids, items) => {
-      setDownloadedIds(ids);
+    const unsubscribeDownloaded = subscribeDownloadedNotes(user.uid, (_ids, items) => {
       setDownloadedItems(items);
     });
 
@@ -430,7 +420,7 @@ function LibraryContent() {
               <Calendar size={16} className="text-blue-400" />
               Exam Timeline
             </h2>
-            <div className="space-y-3">
+            <div className="space-y-3 max-h-56 overflow-y-auto pr-1">
               {upcomingExams.length > 0 ? (
                 upcomingExams.map((exam) => (
                   <div
@@ -524,112 +514,31 @@ function LibraryContent() {
         {/* Dynamic Lists Display */}
         <div className="pb-16">
           <AnimatePresence mode="wait">
-            {/* TAB 1: UPLOADED NOTES */}
+            {/* TAB 1: UPLOADED NOTES (ARRANGED BY SEMESTER -> SUBJECT) */}
             {activeSubTab === 'uploaded' && (
               <motion.div
                 key="uploaded-panel"
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
-                className="space-y-4"
               >
                 {loadingUploaded ? (
                   <div className="flex justify-center py-12">
                     <Loader2 className="animate-spin text-slate-300" size={32} />
                   </div>
-                ) : myNotes.length > 0 ? (
-                  myNotes.map((note) => (
-                    <motion.div
-                      layout
-                      key={note.id}
-                      className="bg-white p-4 lg:p-6 rounded-2xl border border-[#F1F5F9] shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 group hover:border-indigo-300 hover:shadow-md transition-all"
-                    >
-                      <div className="flex items-center gap-5">
-                        <div className="w-14 h-14 bg-slate-50 text-slate-400 rounded-2xl flex items-center justify-center group-hover:bg-indigo-50 group-hover:text-indigo-600 transition-all shadow-inner border border-slate-100">
-                          <FileText size={24} />
-                        </div>
-                        <div>
-                          <h3 className="text-base font-bold text-[#1E293B] group-hover:text-indigo-600 transition-colors">
-                            {note.title}
-                          </h3>
-                          <div className="flex flex-wrap items-center gap-3 mt-1 text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider">
-                            <span>{note.subject}</span>
-                            <span className="w-1 h-1 bg-slate-300 rounded-full" />
-                            <span>Sem {note.semester}</span>
-                            {note.category && (
-                              <>
-                                <span className="w-1 h-1 bg-slate-300 rounded-full" />
-                                <span className="text-indigo-600">{note.category}</span>
-                              </>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-4 mt-1.5 text-[11px] font-bold text-slate-500">
-                            <span className="inline-flex items-center gap-1"><Eye size={12} className="text-slate-400" /> {note.views || 0}</span>
-                            <span className="inline-flex items-center gap-1"><ThumbsUp size={12} className={likedIds.has(note.id) ? 'text-indigo-600' : 'text-slate-400'} /> {note.likes || 0}</span>
-                            <span className="inline-flex items-center gap-1 text-blue-600"><Download size={12} /> {note.downloads || 0}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => void toggleLike(note.id, user.uid, { ...note })}
-                          className={`p-3 rounded-xl transition-all border cursor-pointer shadow-sm ${
-                            likedIds.has(note.id)
-                              ? 'bg-indigo-50 text-indigo-600 border-indigo-200'
-                              : 'bg-slate-50 text-slate-600 hover:bg-rose-50 hover:text-rose-600 border-slate-100'
-                          }`}
-                          title="Like Note"
-                        >
-                          <ThumbsUp size={18} />
-                        </button>
-                        <button
-                          onClick={() => {
-                            void incrementDownload(note.id, user.uid, { ...note });
-                            void incrementView(note.id);
-                            openSafeExternalUrl(note.url);
-                          }}
-                          className={`p-3 rounded-xl transition-all border cursor-pointer shadow-sm ${
-                            downloadedIds.has(note.id)
-                              ? 'bg-blue-50 text-blue-600 border-blue-200'
-                              : 'bg-slate-50 text-slate-600 hover:bg-indigo-50 hover:text-indigo-600 border-slate-100'
-                          }`}
-                          title="Download Note"
-                        >
-                          <Download size={18} />
-                        </button>
-                        <button
-                          onClick={() => {
-                            void incrementView(note.id);
-                            openSafeExternalUrl(note.url);
-                          }}
-                          className="p-3 bg-slate-50 text-slate-600 rounded-xl hover:bg-indigo-50 hover:text-indigo-600 transition-all border border-slate-100 cursor-pointer shadow-sm"
-                          title="Open Note Resource"
-                        >
-                          <ExternalLink size={18} />
-                        </button>
-                        <button
-                          onClick={() => void handleDelete(note)}
-                          className="p-3 bg-slate-50 text-slate-600 rounded-xl hover:bg-rose-50 hover:text-rose-600 transition-all border border-slate-100 cursor-pointer shadow-sm"
-                          title="Delete Note"
-                        >
-                          <Trash2 size={18} />
-                        </button>
-                      </div>
-                    </motion.div>
-                  ))
                 ) : (
-                  <div className="py-20 text-center flex flex-col items-center gap-4 border-2 border-dashed border-slate-200 rounded-3xl bg-white shadow-sm">
-                    <div className="w-16 h-16 bg-slate-50 text-slate-300 rounded-full flex items-center justify-center">
-                      <Folder size={32} />
-                    </div>
-                    <div>
-                      <p className="text-slate-500 font-bold">No notes uploaded yet.</p>
-                      <p className="text-xs text-slate-400 font-medium mt-1">
-                        Upload your syllabus or study files to begin AI processing.
-                      </p>
-                    </div>
-                  </div>
+                  <SemesterSubjectNotesGrid
+                    notes={myNotes}
+                    currentUserId={user.uid}
+                    initialSemester={initialSemParam}
+                    initialSubject={initialSubjectParam}
+                    onOpenAI={(note) => router.push(`/dashboard/ai-tools/workspace?noteId=${note.id}`)}
+                    onBookmark={(note) => {
+                      void toggleBookmark(user.uid, note.id, { ...note });
+                    }}
+                    onDelete={(note) => void handleDelete(note)}
+                    emptyMessage="No notes uploaded yet. Upload your notes to arrange them by Semester & Subject."
+                  />
                 )}
               </motion.div>
             )}
@@ -760,175 +669,43 @@ function LibraryContent() {
               </motion.div>
             )}
 
-            {/* TAB 4: LIKED NOTES */}
+            {/* TAB 4: LIKED NOTES (ARRANGED BY SEMESTER -> SUBJECT) */}
             {activeSubTab === 'liked' && (
               <motion.div
                 key="liked-panel"
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
-                className="space-y-4"
               >
-                {likedNotesList.length > 0 ? (
-                  likedNotesList.map((note) => (
-                    <motion.div
-                      layout
-                      key={note.id}
-                      className="bg-white p-4 lg:p-6 rounded-2xl border border-[#F1F5F9] shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:border-indigo-300 transition-all"
-                    >
-                      <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center border border-indigo-100 shrink-0">
-                          <ThumbsUp size={20} />
-                        </div>
-                        <div>
-                          <h3 className="text-base font-bold text-[#1E293B]">{note.title || 'Untitled Note'}</h3>
-                          <div className="flex flex-wrap items-center gap-3 mt-1 text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider">
-                            <span>{note.subject || 'General'}</span>
-                            {note.semester && (
-                              <>
-                                <span className="w-1 h-1 bg-slate-300 rounded-full" />
-                                <span>Sem {note.semester}</span>
-                              </>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-4 mt-1.5 text-[11px] font-bold text-slate-500">
-                            <span className="inline-flex items-center gap-1"><Eye size={12} className="text-slate-400" /> {note.views || 0}</span>
-                            <span className="inline-flex items-center gap-1 text-indigo-600"><ThumbsUp size={12} /> {note.likes || 0}</span>
-                            <span className="inline-flex items-center gap-1 text-blue-600"><Download size={12} /> {note.downloads || 0}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 self-end sm:self-center">
-                        <button
-                          onClick={() => void toggleLike(note.id, user.uid, { ...note })}
-                          className="h-10 px-3 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-200 text-xs font-bold cursor-pointer hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition-all"
-                        >
-                          Unlike
-                        </button>
-                        <button
-                          onClick={() => {
-                            void incrementDownload(note.id, user.uid, { ...note });
-                            void incrementView(note.id);
-                            openSafeExternalUrl(note.url);
-                          }}
-                          className="h-10 px-3 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Download size={14} /> Download
-                        </button>
-                        <button
-                          onClick={() => {
-                            void incrementView(note.id);
-                            openSafeExternalUrl(note.url);
-                          }}
-                          className="h-10 px-4 bg-[#1E293B] hover:bg-black text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <ExternalLink size={14} /> Open
-                        </button>
-                      </div>
-                    </motion.div>
-                  ))
-                ) : (
-                  <div className="py-20 text-center flex flex-col items-center gap-4 border-2 border-dashed border-slate-200 rounded-3xl bg-white shadow-sm">
-                    <div className="w-16 h-16 bg-slate-50 text-slate-300 rounded-full flex items-center justify-center">
-                      <ThumbsUp size={32} />
-                    </div>
-                    <div>
-                      <p className="text-slate-500 font-bold">No liked notes yet.</p>
-                      <p className="text-xs text-slate-400 font-medium mt-1">
-                        Like helpful notes in All Semester Notes to sync them across all your devices.
-                      </p>
-                    </div>
-                  </div>
-                )}
+                <SemesterSubjectNotesGrid
+                  notes={likedNotesList}
+                  currentUserId={user.uid}
+                  onOpenAI={(note) => router.push(`/dashboard/ai-tools/workspace?noteId=${note.id}`)}
+                  onBookmark={(note) => {
+                    void toggleBookmark(user.uid, note.id, { ...note });
+                  }}
+                  emptyMessage="No liked notes yet. Like helpful notes in All Semester Notes to sync them across all your devices."
+                />
               </motion.div>
             )}
 
-            {/* TAB 5: DOWNLOADED NOTES */}
+            {/* TAB 5: DOWNLOADED NOTES (ARRANGED BY SEMESTER -> SUBJECT) */}
             {activeSubTab === 'downloaded' && (
               <motion.div
                 key="downloaded-panel"
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
-                className="space-y-4"
               >
-                {downloadedNotesList.length > 0 ? (
-                  downloadedNotesList.map((note) => (
-                    <motion.div
-                      layout
-                      key={note.id}
-                      className="bg-white p-4 lg:p-6 rounded-2xl border border-[#F1F5F9] shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:border-blue-300 transition-all"
-                    >
-                      <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center border border-blue-100 shrink-0">
-                          <Download size={20} />
-                        </div>
-                        <div>
-                          <h3 className="text-base font-bold text-[#1E293B]">{note.title || 'Untitled Note'}</h3>
-                          <div className="flex flex-wrap items-center gap-3 mt-1 text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider">
-                            <span>{note.subject || 'General'}</span>
-                            {note.semester && (
-                              <>
-                                <span className="w-1 h-1 bg-slate-300 rounded-full" />
-                                <span>Sem {note.semester}</span>
-                              </>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-4 mt-1.5 text-[11px] font-bold text-slate-500">
-                            <span className="inline-flex items-center gap-1"><Eye size={12} className="text-slate-400" /> {note.views || 0}</span>
-                            <span className="inline-flex items-center gap-1"><ThumbsUp size={12} className={likedIds.has(note.id) ? 'text-indigo-600' : 'text-slate-400'} /> {note.likes || 0}</span>
-                            <span className="inline-flex items-center gap-1 text-blue-600"><Download size={12} /> {note.downloads || 0}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 self-end sm:self-center">
-                        <button
-                          onClick={() => void toggleLike(note.id, user.uid, { ...note })}
-                          className={`h-10 px-3 rounded-xl border text-xs font-bold cursor-pointer flex items-center gap-1.5 ${
-                            likedIds.has(note.id)
-                              ? 'bg-indigo-50 text-indigo-600 border-indigo-200'
-                              : 'bg-white text-slate-600 border-slate-200 hover:text-indigo-600'
-                          }`}
-                        >
-                          <ThumbsUp size={14} /> {likedIds.has(note.id) ? 'Liked' : 'Like'}
-                        </button>
-                        <button
-                          onClick={() => {
-                            void incrementDownload(note.id, user.uid, { ...note });
-                            void incrementView(note.id);
-                            openSafeExternalUrl(note.url);
-                          }}
-                          className="h-10 px-3 bg-blue-50 border border-blue-200 rounded-xl text-xs font-bold text-blue-700 hover:bg-blue-100 flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Download size={14} /> Re-download
-                        </button>
-                        <button
-                          onClick={() => {
-                            void incrementView(note.id);
-                            openSafeExternalUrl(note.url);
-                          }}
-                          className="h-10 px-4 bg-[#1E293B] hover:bg-black text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <ExternalLink size={14} /> Open
-                        </button>
-                      </div>
-                    </motion.div>
-                  ))
-                ) : (
-                  <div className="py-20 text-center flex flex-col items-center gap-4 border-2 border-dashed border-slate-200 rounded-3xl bg-white shadow-sm">
-                    <div className="w-16 h-16 bg-slate-50 text-slate-300 rounded-full flex items-center justify-center">
-                      <Download size={32} />
-                    </div>
-                    <div>
-                      <p className="text-slate-500 font-bold">No downloaded notes yet.</p>
-                      <p className="text-xs text-slate-400 font-medium mt-1">
-                        Any note you download appears here automatically across all your devices.
-                      </p>
-                    </div>
-                  </div>
-                )}
+                <SemesterSubjectNotesGrid
+                  notes={downloadedNotesList}
+                  currentUserId={user.uid}
+                  onOpenAI={(note) => router.push(`/dashboard/ai-tools/workspace?noteId=${note.id}`)}
+                  onBookmark={(note) => {
+                    void toggleBookmark(user.uid, note.id, { ...note });
+                  }}
+                  emptyMessage="No downloaded notes yet. Any note you download appears here automatically arranged by Semester & Subject."
+                />
               </motion.div>
             )}
           </AnimatePresence>

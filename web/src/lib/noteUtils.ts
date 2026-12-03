@@ -74,7 +74,11 @@ export function normalizeText(value: string): string {
  * Produces a canonical lowercase key for grouping/matching subjects consistently.
  */
 export function normalizeSubjectKey(subject: string): string {
-  const cleaned = normalizeText(subject).toLowerCase();
+  const cleaned = normalizeText(subject)
+    .toLowerCase()
+    .replace(/[^\w\s&+]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   return cleaned || 'general';
 }
 
@@ -276,16 +280,29 @@ export function computeDHashFromCanvas(canvas: HTMLCanvasElement): string | unde
   if (!ctx || canvas.width < 9 || canvas.height < 8) return undefined;
   const imgData = ctx.getImageData(0, 0, 9, 8).data;
   const gray: number[] = [];
+  let minGray = 255;
+  let maxGray = 0;
   for (let i = 0; i < imgData.length; i += 4) {
-    gray.push(0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2]);
+    const lum = 0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2];
+    gray.push(lum);
+    if (lum < minGray) minGray = lum;
+    if (lum > maxGray) maxGray = lum;
   }
+  // Reject uniform/blank pages so distinct minimal PDFs never collide on an all-zero dHash
+  if (maxGray - minGray < 8) return undefined;
+
   let bits = '';
+  let onesCount = 0;
   for (let row = 0; row < 8; row++) {
     for (let col = 0; col < 8; col++) {
       const idx = row * 9 + col;
-      bits += gray[idx] > gray[idx + 1] ? '1' : '0';
+      const bit = gray[idx] > gray[idx + 1] ? '1' : '0';
+      if (bit === '1') onesCount++;
+      bits += bit;
     }
   }
+  if (onesCount < 4 || onesCount > 60) return undefined;
+
   let hex = '';
   for (let i = 0; i < 64; i += 4) {
     hex += parseInt(bits.slice(i, i + 4), 2).toString(16);
@@ -472,10 +489,19 @@ export function groupNotesBySemesterAndSubject<T extends GroupableNote>(
           notes: [...group.notes].sort((a, b) => {
             const ta = typeof a.createdAt === 'object' && a.createdAt?.seconds ? a.createdAt.seconds : 0;
             const tb = typeof b.createdAt === 'object' && b.createdAt?.seconds ? b.createdAt.seconds : 0;
-            return tb - ta;
+            if (tb !== ta) return tb - ta;
+            return (a.title || '').localeCompare(b.title || '', undefined, {
+              numeric: true,
+              sensitivity: 'base',
+            });
           }),
         }))
-        .sort((a, b) => a.subjectLabel.localeCompare(b.subjectLabel));
+        .sort((a, b) =>
+          a.subjectLabel.localeCompare(b.subjectLabel, undefined, {
+            numeric: true,
+            sensitivity: 'base',
+          })
+        );
 
       const totalNotes = subjects.reduce((sum, s) => sum + s.notes.length, 0);
       return { semester, subjects, totalNotes };

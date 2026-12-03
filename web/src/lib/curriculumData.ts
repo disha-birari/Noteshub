@@ -334,27 +334,35 @@ const buildDefaultSubjects = (branch: string, semester: string): Subject[] => {
   const branchData = DEFAULT_CURRICULUM[normBranch] || DEFAULT_CURRICULUM.cse;
   const subjects = branchData[normSem] || branchData["1"] || [];
 
-  return subjects.map((subject) => ({
-    ...subject,
-    progress: 0,
-    units: generateDefaultUnits(subject.name, subject.id),
-  }));
+  return subjects
+    .map((subject) => ({
+      ...subject,
+      progress: 0,
+      units: generateDefaultUnits(subject.name, subject.id),
+    }))
+    .sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+    );
 };
 
 const normalizeSubjects = (subjects: Subject[]): Subject[] => {
-  return subjects.map((subject) => {
-    const units =
-      subject.units && subject.units.length > 0
-        ? subject.units
-        : generateDefaultUnits(subject.name, subject.id);
-    const totalConfidence = units.reduce((sum, u) => sum + (u.confidence || 0), 0);
-    const progress = units.length > 0 ? Math.round(totalConfidence / units.length) : 0;
-    return {
-      ...subject,
-      units,
-      progress,
-    };
-  });
+  return subjects
+    .map((subject) => {
+      const units =
+        subject.units && subject.units.length > 0
+          ? subject.units
+          : generateDefaultUnits(subject.name, subject.id);
+      const totalConfidence = units.reduce((sum, u) => sum + (u.confidence || 0), 0);
+      const progress = units.length > 0 ? Math.round(totalConfidence / units.length) : 0;
+      return {
+        ...subject,
+        units,
+        progress,
+      };
+    })
+    .sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+    );
 };
 
 /**
@@ -764,4 +772,81 @@ export const resetCurriculumProgress = async (
   }
 
   return freshSubjects;
+};
+
+/**
+ * Adds a custom subject (unlimited subjects supported) to the user's synced Firestore curriculum
+ * for the active branch & semester, keeping all subjects strictly sorted alphabetically.
+ */
+export const addCustomSubjectToCurriculum = async (
+  userId: string,
+  branch: string,
+  semester: string,
+  subjectName: string,
+  subjectCode?: string
+): Promise<Subject[]> => {
+  const cleanName = subjectName.trim().replace(/\s+/g, ' ');
+  if (!cleanName) {
+    throw new Error('Subject name is required.');
+  }
+
+  const normBranch = (branch || 'cse').toLowerCase();
+  const normSem = semester || '1';
+  const docId = getCurriculumDocId(normBranch, normSem);
+  const progressRef = doc(db, 'users', userId, 'curriculumProgress', docId);
+  const storageKey = getStorageKey(userId, normBranch, normSem);
+
+  let currentSubjects = getCurriculumProgress(userId, normBranch, normSem);
+  try {
+    const snap = await getDoc(progressRef);
+    if (snap.exists() && Array.isArray(snap.data()?.subjects) && snap.data().subjects.length > 0) {
+      currentSubjects = normalizeSubjects(snap.data().subjects as Subject[]);
+    }
+  } catch (err) {
+    console.error("Error fetching curriculum before adding subject:", err);
+  }
+
+  const normalizedNew = cleanName.toLowerCase();
+  if (currentSubjects.some((s) => s.name.trim().toLowerCase() === normalizedNew)) {
+    throw new Error(`Subject "${cleanName}" is already in Semester ${normSem}.`);
+  }
+
+  const slug = normalizedNew.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'subject';
+  const newId = `${normBranch}_${normSem}_custom_${slug}_${Date.now()}`;
+  const cleanCode =
+    subjectCode?.trim().toUpperCase().slice(0, 12) ||
+    `${normBranch.toUpperCase()}${normSem}0${currentSubjects.length + 1}`;
+
+  const newSubject: Subject = {
+    id: newId,
+    name: cleanName,
+    code: cleanCode,
+    progress: 0,
+    units: generateDefaultUnits(cleanName, newId),
+  };
+
+  const updatedSubjects = [...currentSubjects, newSubject].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+  );
+
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(updatedSubjects));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  await setDoc(
+    progressRef,
+    {
+      branch: normBranch,
+      semester: normSem,
+      subjects: updatedSubjects,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  return updatedSubjects;
 };
