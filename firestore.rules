@@ -193,6 +193,26 @@ service cloud.firestore {
       match /likedNotes/{noteId} {
         allow read, write: if isOwner(userId);
       }
+
+      // User Downloaded Notes Subcollection
+      match /downloadedNotes/{noteId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // User Curriculum Progress Subcollection (synced across devices)
+      match /curriculumProgress/{docId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // User Study Stats Subcollection (streak, quizzes, blueprints synced across devices)
+      match /studyStats/{docId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // User Joined Circles Subcollection (deduplicates memberCount increments across devices)
+      match /joinedCircles/{circleId} {
+        allow read, write: if isOwner(userId);
+      }
     }
 
     // Notes Collection

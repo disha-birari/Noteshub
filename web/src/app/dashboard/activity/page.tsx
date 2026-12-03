@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
 import { db } from '@/lib/firebase';
-import { collection, query, orderBy, limit, onSnapshot, doc, getDoc } from 'firebase/firestore';
-import { getCurriculumProgress, Subject } from '@/lib/curriculumData';
+import { doc, collection, query, orderBy, limit, onSnapshot } from 'firebase/firestore';
+import { subscribeCurriculumProgress, subscribeStudyStats, Subject } from '@/lib/curriculumData';
 import { Clock, Flame, Timer, Award, BookOpen, Loader2, CheckCircle2 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 
@@ -23,7 +23,7 @@ export default function ActivityPage() {
   const router = useRouter();
   const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [loadingActivities, setLoadingActivities] = useState(true);
-  const [streak, setStreak] = useState(1);
+  const [streak, setStreak] = useState(0);
   const [subjects, setSubjects] = useState<Subject[]>([]);
 
   useEffect(() => {
@@ -35,24 +35,32 @@ export default function ActivityPage() {
   useEffect(() => {
     if (!user) return;
 
-    const loadProfileAndStats = async () => {
-      try {
-        const userDoc = await getDoc(doc(db, 'users', user.uid));
+    let unsubCurriculum: (() => void) | undefined;
+    let activeKey = '';
+
+    const unsubUser = onSnapshot(
+      doc(db, 'users', user.uid),
+      (userDoc) => {
         if (userDoc.exists()) {
           const data = userDoc.data();
-          const progress = getCurriculumProgress(user.uid, data.branch || 'cse', data.semester || '1');
-          setSubjects(progress);
+          const branch = String(data.branch || 'cse').toLowerCase();
+          const semester = String(data.semester || '1');
+          const nextKey = `${branch}_${semester}`;
+          if (nextKey !== activeKey) {
+            activeKey = nextKey;
+            if (unsubCurriculum) unsubCurriculum();
+            unsubCurriculum = subscribeCurriculumProgress(user.uid, branch, semester, setSubjects);
+          }
         }
-        const statsStr = localStorage.getItem(`user_study_stats_${user.uid}`);
-        if (statsStr) {
-          const stats = JSON.parse(statsStr) as { streak?: number };
-          setStreak(stats.streak || 1);
-        }
-      } catch (err) {
-        console.error('Error loading activity stats:', err);
+      },
+      (err) => {
+        console.error('Error listening to user profile on activity page:', err);
       }
-    };
-    loadProfileAndStats();
+    );
+
+    const unsubStats = subscribeStudyStats(user.uid, (stats) => {
+      setStreak(stats.streak || 0);
+    });
 
     const q = query(
       collection(db, 'users', user.uid, 'activity'),
@@ -76,7 +84,12 @@ export default function ActivityPage() {
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      unsubUser();
+      if (unsubCurriculum) unsubCurriculum();
+      unsubStats();
+      unsubscribe();
+    };
   }, [user]);
 
   if (loading || !user) {

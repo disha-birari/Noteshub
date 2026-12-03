@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
 import { db } from '@/lib/firebase';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { cacheUserProfile, resetCurriculumProgress } from '@/lib/curriculumData';
 import { Settings, Save, RotateCcw, Check, Loader2, User } from 'lucide-react';
 
@@ -37,22 +37,26 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (!user) return;
-    const loadProfile = async () => {
-      try {
-        const snap = await getDoc(doc(db, 'users', user.uid));
+    return onSnapshot(
+      doc(db, 'users', user.uid),
+      (snap) => {
         if (snap.exists()) {
           const data = snap.data();
-          setBranch(data.branch || 'cse');
-          setYear(data.year?.toString() || '1');
-          setSemester(data.semester?.toString() || '1');
+          const b = data.branch || 'cse';
+          const y = data.year?.toString() || '1';
+          const s = data.semester?.toString() || '1';
+          setBranch(b);
+          setYear(y);
+          setSemester(s);
+          cacheUserProfile(user.uid, b, s);
         }
-      } catch (err) {
-        console.error('Error loading user settings:', err);
-      } finally {
+        setLoadingProfile(false);
+      },
+      (err) => {
+        console.error('Error listening to user settings:', err);
         setLoadingProfile(false);
       }
-    };
-    loadProfile();
+    );
   }, [user]);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -84,10 +88,10 @@ export default function SettingsPage() {
     }
   };
 
-  const handleResetProgress = () => {
+  const handleResetProgress = async () => {
     if (!user) return;
     if (window.confirm('Reset all curriculum confidence meters for your current semester?')) {
-      resetCurriculumProgress(user.uid, branch, semester);
+      await resetCurriculumProgress(user.uid, branch, semester);
       setSavedMessage('Curriculum progress reset for current semester.');
     }
   };

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useMounted } from '@/hooks/useMounted';
 import { useRouter } from 'next/navigation';
@@ -32,11 +32,12 @@ import Sidebar from '@/components/Sidebar';
 import UploadNoteModal from '@/components/UploadNoteModal';
 import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
 import { db } from '@/lib/firebase';
-import { doc, getDoc, collection, query, where, onSnapshot } from 'firebase/firestore';
+import { doc, collection, query, where, onSnapshot } from 'firebase/firestore';
 import { incrementView, subscribeLikedNotes, toggleLike, toggleBookmark } from '@/lib/engagement';
 import { openSafeExternalUrl } from '@/lib/noteUtils';
 import { 
-  getCurriculumProgress, 
+  subscribeCurriculumProgress,
+  subscribeStudyStats,
   cacheUserProfile, 
   Subject, 
   resetCurriculumProgress,
@@ -84,12 +85,12 @@ export default function DashboardPage() {
   // Syllabus tracker states
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [expandedSubject, setExpandedSubject] = useState<string | null>(null);
-  const [streak, setStreak] = useState<number>(1);
+  const [streak, setStreak] = useState<number>(0);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!user) return;
-    return subscribeLikedNotes(user.uid, setLikedIds);
+    return subscribeLikedNotes(user.uid, (ids) => setLikedIds(ids));
   }, [user]);
 
   useEffect(() => {
@@ -98,12 +99,25 @@ export default function DashboardPage() {
     }
   }, [mounted, loading, user, router]);
 
-  const fetchData = useCallback(async () => {
+  useEffect(() => {
     if (!user) return;
-    try {
-      const userDoc = await getDoc(doc(db, 'users', user.uid));
-      
-      if (userDoc.exists()) {
+
+    let unsubNotes: (() => void) | undefined;
+    let unsubCurriculum: (() => void) | undefined;
+    let activeKey = '';
+
+    const unsubStats = subscribeStudyStats(user.uid, (stats) => {
+      setStreak(stats.streak || 0);
+    });
+
+    const unsubUser = onSnapshot(
+      doc(db, 'users', user.uid),
+      (userDoc) => {
+        if (!userDoc.exists()) {
+          router.push('/questionnaire');
+          return;
+        }
+
         const data = userDoc.data() as UserProfileData;
         setUserData(data);
 
@@ -112,92 +126,72 @@ export default function DashboardPage() {
           return;
         }
 
-        // Cache user details locally for quick tool retrieval
-        cacheUserProfile(user.uid, data.branch || 'cse', data.semester || '1');
-
-        // Load curriculum progress
-        const progress = getCurriculumProgress(user.uid, data.branch || 'cse', data.semester || '1');
-        setSubjects(progress);
-
-        // Load activity streak stats
-        try {
-          const statsStr = localStorage.getItem(`user_study_stats_${user.uid}`);
-          if (statsStr) {
-            const stats = JSON.parse(statsStr) as { streak?: number };
-            setStreak(stats.streak || 1);
-          }
-        } catch (err) {
-          console.error("Error reading activity stats:", err);
-        }
-
-        const notesRef = collection(db, 'notes');
         const branchLower = (data.branch || 'cse').toLowerCase();
-        
-        // ML-Inspired Recommendation Query (includes branch-specific and 'all' shared admin notes)
-        const q = query(
-          notesRef, 
-          where('branch', 'in', [branchLower, 'all'])
-        );
+        const semesterStr = String(data.semester || '1');
+        const yearStr = String(data.year || '1');
+        const nextKey = `${branchLower}_${semesterStr}_${yearStr}`;
 
-        const unsubscribe = onSnapshot(q, (snapshot) => {
-          const allNotes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<DashboardNote, 'id'>) }));
-          
-          // Scoring Algorithm
-          const scoredNotes = allNotes.map(note => {
-            let score = 0;
-            
-            // 1. Semester Match
-            if (note.semester?.toString() === data.semester?.toString()) score += 100;
-            
-            // 2. Year Match
-            if (note.year?.toString() === data.year?.toString()) score += 50;
-            
-            // 3. Engagement Score
-            score += (note.likes || 0) * 5;
-            score += (note.downloads || 0) * 10;
-            score += (note.views || 0) * 1;
-            
-            // 4. Quality Multiplier
-            score += (note.qualityScore || 5) * 2;
+        cacheUserProfile(user.uid, branchLower, semesterStr);
 
-            return { ...note, recommendationScore: score };
+        if (nextKey !== activeKey) {
+          activeKey = nextKey;
+
+          if (unsubCurriculum) unsubCurriculum();
+          unsubCurriculum = subscribeCurriculumProgress(
+            user.uid,
+            branchLower,
+            semesterStr,
+            setSubjects
+          );
+
+          if (unsubNotes) unsubNotes();
+          const notesRef = collection(db, 'notes');
+          const q = query(notesRef, where('branch', 'in', [branchLower, 'all']));
+          unsubNotes = onSnapshot(q, (snapshot) => {
+            const allNotes = snapshot.docs.map((docSnap) => ({
+              id: docSnap.id,
+              ...(docSnap.data() as Omit<DashboardNote, 'id'>),
+            }));
+
+            const scoredNotes = allNotes.map((note) => {
+              let score = 0;
+              if (note.semester?.toString() === semesterStr) score += 100;
+              if (note.year?.toString() === yearStr) score += 50;
+              score += (note.likes || 0) * 5;
+              score += (note.downloads || 0) * 10;
+              score += (note.views || 0) * 1;
+              score += (note.qualityScore || 5) * 2;
+              return { ...note, recommendationScore: score };
+            });
+
+            scoredNotes.sort((a, b) => (b.recommendationScore || 0) - (a.recommendationScore || 0));
+            setRecommendedNotes(scoredNotes.slice(0, 4));
+            setNotes(scoredNotes);
           });
-
-          scoredNotes.sort((a, b) => (b.recommendationScore || 0) - (a.recommendationScore || 0));
-
-          setRecommendedNotes(scoredNotes.slice(0, 4));
-          setNotes(scoredNotes);
-        });
-
-        return unsubscribe;
-      } else {
-        router.push('/questionnaire');
+        }
+      },
+      (error) => {
+        console.error("Error setting up live dashboard listener:", error);
       }
-    } catch (error) {
-      console.error("Error setting up data listener:", error);
-    }
+    );
+
+    return () => {
+      unsubUser();
+      unsubStats();
+      if (unsubCurriculum) unsubCurriculum();
+      if (unsubNotes) unsubNotes();
+    };
   }, [user, router]);
 
-  useEffect(() => {
-    let unsubscribe: (() => void) | undefined;
-    const setup = async () => {
-      unsubscribe = await fetchData();
-    };
-    setup();
-    return () => { if (unsubscribe) unsubscribe(); };
-  }, [fetchData]);
-
   // Handle unit note review trigger
-  const handleReviewNotes = (subjectId: string, unitId: string, subjectName: string) => {
+  const handleReviewNotes = async (subjectId: string, unitId: string, subjectName: string) => {
     if (!user || !userData) return;
     const normBranch = (userData.branch || 'cse').toLowerCase();
     const normSem = userData.semester || '1';
 
-    // Update unit notes progress without resetting other curriculum progress
-    const updatedList = updateUnitProgress(user.uid, normBranch, normSem, subjectId, unitId, 'notes');
+    const updatedList = await updateUnitProgress(user.uid, normBranch, normSem, subjectId, unitId, 'notes');
     setSubjects(updatedList);
 
-    // Redirect straight to that semester + subject's notes section in Library
     router.push(`/dashboard/library?tab=browse&sem=${normSem}&subject=${encodeURIComponent(subjectName)}`);
   };
 
@@ -232,9 +226,9 @@ export default function DashboardPage() {
   const overallPrepScore = subjects.length > 0 ? Math.round(sumSubjectProgress / subjects.length) : 0;
   const avgQuizScore = totalUnitsWithQuizzes > 0 ? (sumQuizScores / totalUnitsWithQuizzes).toFixed(1) : "0.0";
 
-  const handleResetProgress = () => {
+  const handleResetProgress = async () => {
     if (window.confirm("Are you sure you want to reset your curriculum progress? This will clear all confidence meters.")) {
-      const resetList = resetCurriculumProgress(user.uid, userData?.branch || 'cse', userData?.semester || '1');
+      const resetList = await resetCurriculumProgress(user.uid, userData?.branch || 'cse', userData?.semester || '1');
       setSubjects(resetList);
     }
   };
@@ -621,7 +615,7 @@ export default function DashboardPage() {
                             <Eye size={14} /> View Note
                           </button>
                           <button 
-                            onClick={() => void toggleLike(note.id, user.uid)}
+                            onClick={() => void toggleLike(note.id, user.uid, { ...note })}
                             className={`w-10 h-10 border rounded-lg flex items-center justify-center transition-all cursor-pointer ${
                               likedIds.has(note.id)
                                 ? 'border-indigo-300 bg-indigo-50 text-indigo-600'
@@ -681,7 +675,7 @@ export default function DashboardPage() {
         onClose={() => setIsUploadModalOpen(false)}
         user={user}
         userData={userData}
-        onUploadSuccess={() => fetchData()}
+        onUploadSuccess={() => {}}
       />
     </div>
   );

@@ -23,9 +23,9 @@ export default function LandingPage() {
           </div>
           
           <div className="hidden md:flex items-center gap-10">
-            <a href="#" className="text-sm font-semibold text-[#475569] hover:text-[#1E293B] transition-colors">Find Notes</a>
-            <a href="#" className="text-sm font-semibold text-[#475569] hover:text-[#1E293B] transition-colors">Upload</a>
-            <a href="#" className="text-sm font-semibold text-[#475569] hover:text-[#1E293B] transition-colors">Pricing</a>
+            <button onClick={() => router.push(user ? '/dashboard/library?tab=browse' : '/auth')} className="text-sm font-semibold text-[#475569] hover:text-[#1E293B] transition-colors cursor-pointer">Find Notes</button>
+            <button onClick={() => router.push(user ? '/dashboard/library' : '/auth')} className="text-sm font-semibold text-[#475569] hover:text-[#1E293B] transition-colors cursor-pointer">My Library</button>
+            <button onClick={() => router.push(user ? '/dashboard/ai-tools' : '/auth')} className="text-sm font-semibold text-[#475569] hover:text-[#1E293B] transition-colors cursor-pointer">AI Studio</button>
           </div>
 
           <div className="flex items-center gap-4">
@@ -81,18 +81,9 @@ export default function LandingPage() {
               </Button>
             </div>
             
-            <div className="flex items-center gap-4 mt-4">
-              <div className="flex -space-x-3">
-                {[1, 2, 3].map((i) => (
-                  <img 
-                    key={i}
-                    src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${i * 123}`}
-                    alt="User"
-                    className="w-10 h-10 rounded-full border-2 border-white bg-[#E2E8F0]"
-                  />
-                ))}
-              </div>
-              <span className="text-sm font-medium text-[#64748B]">Join 25,000+ students sharing their best work</span>
+            <div className="flex items-center gap-3 mt-4">
+              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="text-sm font-medium text-[#64748B]">Real-time cloud sync across desktop &amp; mobile</span>
             </div>
           </motion.div>
 
@@ -107,45 +98,43 @@ export default function LandingPage() {
             <div className="absolute bottom-[-10px] left-[-40px] w-64 h-64 bg-slate-200/50 blur-[40px] rounded-full -z-10" />
             
             <div className="bg-white border border-[#F1F5F9] rounded-2xl shadow-[0px_20px_50px_rgba(0,0,0,0.05)] p-8">
-              {/* AI Search Bar Mock */}
               <div className="w-full bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4 flex items-center gap-3 mb-8">
                 <span className="material-symbols-outlined text-[#94A3B8] text-[20px]">search</span>
-                <span className="text-sm font-medium text-[#94A3B8]">AI is finding notes for you...</span>
+                <span className="text-sm font-medium text-[#94A3B8]">Search semester &amp; subject notes in real time...</span>
               </div>
               
-              {/* Note Item 1 */}
               <div className="bg-white border border-[#F1F5F9] rounded-xl p-6 shadow-[0px_1px_2px_rgba(0,0,0,0.05)] mb-4">
                 <div className="flex justify-between items-start mb-4">
-                  <span className="px-2 py-1 bg-[#EFF6FF] text-[#2563EB] text-[10px] font-bold uppercase rounded-md tracking-wider">Biology 101</span>
-                  <span className="text-xs text-[#CBD5E1]">PDF • 12mb</span>
+                  <span className="px-2 py-1 bg-[#EFF6FF] text-[#2563EB] text-[10px] font-bold uppercase rounded-md tracking-wider">Semester Library</span>
+                  <span className="text-xs text-[#CBD5E1]">Live Sync</span>
                 </div>
-                <h3 className="font-bold text-[#1E293B] text-base mb-1">Cellular Respiration Notes</h3>
-                <p className="text-xs text-[#94A3B8]">Key Diagrams • Handwritten Conversion</p>
+                <h3 className="font-bold text-[#1E293B] text-base mb-1">Personal Likes, Bookmarks &amp; Downloads</h3>
+                <p className="text-xs text-[#94A3B8]">Every student gets their own synced cloud workspace across devices</p>
               </div>
               
-              {/* Note Item 2 */}
               <div className="bg-white border border-[#F1F5F9] rounded-xl p-6 shadow-[0px_1px_2px_rgba(0,0,0,0.05)]">
                 <div className="flex justify-between items-start mb-4">
-                  <span className="px-2 py-1 bg-[#FAF5FF] text-[#9333EA] text-[10px] font-bold uppercase rounded-md tracking-wider">History</span>
-                  <span className="text-xs text-[#CBD5E1]">DOCX • 5mb</span>
+                  <span className="px-2 py-1 bg-[#FAF5FF] text-[#9333EA] text-[10px] font-bold uppercase rounded-md tracking-wider">PDF AI Studio</span>
+                  <span className="text-xs text-[#CBD5E1]">Quiz • Summary • Mock Exam</span>
                 </div>
-                <h3 className="font-bold text-[#1E293B] text-base mb-1">Renaissance Art Review</h3>
-                <p className="text-xs text-[#94A3B8]">Summary Sheet • Exam Focused</p>
+                <h3 className="font-bold text-[#1E293B] text-base mb-1">Extract Any PDF into Practice Tests</h3>
+                <p className="text-xs text-[#94A3B8]">Instant summaries, adaptive quizzes, and timed mock exams</p>
               </div>
             </div>
           </motion.div>
         </section>
 
-        {/* Trusted Institutions */}
-        <section className="py-20 border-t border-[#F1F5F9]">
-          <div className="text-center mb-12">
-            <h4 className="text-[12px] font-bold text-[#94A3B8] uppercase tracking-[2.4px]">Trusted by students at leading institutions</h4>
+        {/* Built for Every Engineering Branch */}
+        <section className="py-16 border-t border-[#F1F5F9]">
+          <div className="text-center mb-10">
+            <h4 className="text-[12px] font-bold text-[#94A3B8] uppercase tracking-[2.4px]">Structured for Engineering Curricula</h4>
           </div>
-          <div className="flex flex-wrap justify-center items-center gap-12 opacity-40 grayscale group hover:grayscale-0 hover:opacity-100 transition-all duration-700">
-             <div className="text-2xl font-black text-[#1E293B]">STANFORD</div>
-             <div className="text-2xl font-black text-[#1E293B]">MIT</div>
-             <div className="text-2xl font-black text-[#1E293B]">HARVARD</div>
-             <div className="text-2xl font-black text-[#1E293B]">OXFORD</div>
+          <div className="flex flex-wrap justify-center items-center gap-8 md:gap-12 text-[#475569]">
+             <div className="text-lg font-black tracking-wide">CSE</div>
+             <div className="text-lg font-black tracking-wide">EE</div>
+             <div className="text-lg font-black tracking-wide">ME</div>
+             <div className="text-lg font-black tracking-wide">CIVIL</div>
+             <div className="text-lg font-black tracking-wide">CHEMICAL</div>
           </div>
         </section>
 
@@ -220,29 +209,15 @@ export default function LandingPage() {
            
            <div className="grid md:grid-cols-3 gap-8">
               {[
-                { title: "Organic Chemistry II", desc: "Final Exam Prep & Reaction Mechanisms discussion.", users: "+11", live: true },
-                { title: "Macroeconomics 101", desc: "Weekly review: Supply & Demand Equilibrium charts.", users: "+24", live: true },
-                { title: "Applied Physics", desc: "Quantum mechanics and particle physics notes sharing.", users: "+5", live: false }
+                { title: "Real-Time Peer Chat", desc: "Collaborate inside branch-specific Study Circles with live Firestore messages and typing status.", badge: "Firestore Sync" },
+                { title: "Shared Subject Notes", desc: "Share verified course PDFs and open semester notes directly inside circle discussions.", badge: "Cloud Notes" },
+                { title: "AI Study Companion", desc: "Generate live summaries, quizzes, and full mock exams from any uploaded PDF.", badge: "Live AI" }
               ].map((circle, i) => (
                 <div key={i} className="bg-white border border-[#F1F5F9] rounded-2xl p-8 transition-all hover:shadow-xl hover:translate-y-[-4px]">
-                   <div className="flex justify-between items-center mb-10">
-                      {circle.live ? (
-                        <div className="flex items-center gap-1.5 px-2.5 py-1 bg-[#ECFDF5] text-[#059669] rounded-md text-[10px] font-bold uppercase tracking-wider">
-                           <div className="w-1.5 h-1.5 bg-[#10B981] rounded-full animate-pulse" />
-                           Live
-                        </div>
-                      ) : (
-                        <div className="px-2.5 py-1 bg-[#F1F5F9] text-[#64748B] rounded-md text-[10px] font-bold uppercase tracking-wider">
-                           Idle
-                        </div>
-                      )}
-                      
-                      <div className="flex -space-x-3">
-                         <div className="w-9 h-9 border-2 border-white rounded-full bg-[#1E293B] flex items-center justify-center text-[10px] font-bold text-white order-last z-10">
-                            {circle.users}
-                         </div>
-                         <img src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${i + circle.title}`} alt="" className="w-9 h-9 border-2 border-white rounded-full bg-slate-100" />
-                         <img src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${i + 99}`} alt="" className="w-9 h-9 border-2 border-white rounded-full bg-slate-100" />
+                   <div className="flex justify-between items-center mb-8">
+                      <div className="flex items-center gap-1.5 px-2.5 py-1 bg-[#ECFDF5] text-[#059669] rounded-md text-[10px] font-bold uppercase tracking-wider">
+                         <div className="w-1.5 h-1.5 bg-[#10B981] rounded-full animate-pulse" />
+                         {circle.badge}
                       </div>
                    </div>
                    
@@ -253,7 +228,7 @@ export default function LandingPage() {
                      className="w-full h-12 bg-[#F8FAFC] text-[#334155] font-bold text-sm border-none hover:bg-[#F1F5F9] transition-all"
                      onClick={() => router.push(user ? '/dashboard/circles' : '/auth')}
                    >
-                      Join Circle
+                      Open Study Circles
                    </Button>
                 </div>
               ))}
@@ -270,7 +245,7 @@ export default function LandingPage() {
               <div className="relative z-10 flex flex-col items-center gap-8">
                  <h2 className="text-[28px] md:text-[44px] lg:text-[60px] font-extrabold leading-[1.1]">Ready to boost your grades?</h2>
                  <p className="text-base md:text-[20px] text-[#CBD5E1] font-medium max-w-[672px] leading-[1.5]">
-                    Join over 500,000 students already using Noteshub to simplify their academic journey.
+                    Sign in from your laptop or phone to keep your personal library, likes, downloads, and AI study progress in sync.
                  </p>
                   <div className="flex flex-wrap justify-center gap-5 mt-4">
                     <Button 

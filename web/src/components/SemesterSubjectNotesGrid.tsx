@@ -27,6 +27,7 @@ import {
 import {
   incrementDownload,
   incrementView,
+  subscribeDownloadedNotes,
   subscribeLikedNotes,
   toggleLike,
 } from '@/lib/engagement';
@@ -65,10 +66,16 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
   const [collapsedSubjects, setCollapsedSubjects] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
+  const [downloadedIds, setDownloadedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!currentUserId) return;
-    return subscribeLikedNotes(currentUserId, setLikedIds);
+    const unsubLikes = subscribeLikedNotes(currentUserId, (ids) => setLikedIds(ids));
+    const unsubDownloads = subscribeDownloadedNotes(currentUserId, (ids) => setDownloadedIds(ids));
+    return () => {
+      unsubLikes();
+      unsubDownloads();
+    };
   }, [currentUserId]);
 
   const branchFilteredNotes = useMemo(() => {
@@ -334,7 +341,13 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                                 <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-center">
                                   <button
                                     type="button"
-                                    onClick={() => void toggleLike(note.id, currentUserId)}
+                                    onClick={() =>
+                                      void toggleLike(
+                                        note.id,
+                                        currentUserId,
+                                        note as unknown as Record<string, unknown>
+                                      )
+                                    }
                                     className={`h-9 px-2.5 border rounded-xl flex items-center gap-1 text-xs font-bold cursor-pointer transition-all ${
                                       isLiked
                                         ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
@@ -386,14 +399,22 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      void incrementDownload(note.id);
+                                      void incrementDownload(
+                                        note.id,
+                                        currentUserId,
+                                        note as unknown as Record<string, unknown>
+                                      );
                                       void incrementView(note.id);
                                       openSafeExternalUrl(note.url);
                                     }}
-                                    className="h-9 px-3 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
-                                    title="Download note"
+                                    className={`h-9 px-3 border rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                                      downloadedIds.has(note.id)
+                                        ? 'border-blue-300 bg-blue-50 text-blue-700'
+                                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                                    }`}
+                                    title={downloadedIds.has(note.id) ? 'Downloaded (saved in your library)' : 'Download note'}
                                   >
-                                    <Download size={13} /> Download
+                                    <Download size={13} /> {downloadedIds.has(note.id) ? 'Downloaded' : 'Download'}
                                   </button>
 
                                   <button

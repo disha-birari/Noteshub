@@ -1,6 +1,22 @@
+import { db } from './firebase';
+import {
+  doc,
+  getDoc,
+  setDoc,
+  onSnapshot,
+  serverTimestamp,
+} from 'firebase/firestore';
+
 export interface CachedProfile {
   branch: string;
   semester: string;
+}
+
+export interface UserStudyStats {
+  streak: number;
+  lastActive: string;
+  totalQuizzes: number;
+  blueprintsCount: number;
 }
 
 export interface Unit {
@@ -299,68 +315,198 @@ export const DEFAULT_CURRICULUM: CurriculumDatabase = {
   }
 };
 
-// Local storage key helper
+// Local storage cache key helper (used strictly as an offline warm cache alongside Firestore)
 const getStorageKey = (userId: string, branch: string, semester: string) => {
   const normBranch = (branch || 'cse').toLowerCase();
   const normSem = semester || '1';
   return `curriculum_progress_${userId}_${normBranch}_${normSem}`;
 };
 
-/**
- * Loads the curriculum progress from LocalStorage.
- * Initializes default subjects if no progress is cached.
- */
-export const getCurriculumProgress = (userId: string, branch: string, semester: string): Subject[] => {
-  if (typeof window === 'undefined') return [];
-
+const getCurriculumDocId = (branch: string, semester: string) => {
   const normBranch = (branch || 'cse').toLowerCase();
   const normSem = semester || '1';
+  return `${normBranch}_${normSem}`;
+};
+
+const buildDefaultSubjects = (branch: string, semester: string): Subject[] => {
+  const normBranch = (branch || 'cse').toLowerCase();
+  const normSem = semester || '1';
+  const branchData = DEFAULT_CURRICULUM[normBranch] || DEFAULT_CURRICULUM.cse;
+  const subjects = branchData[normSem] || branchData["1"] || [];
+
+  return subjects.map((subject) => ({
+    ...subject,
+    progress: 0,
+    units: generateDefaultUnits(subject.name, subject.id),
+  }));
+};
+
+const normalizeSubjects = (subjects: Subject[]): Subject[] => {
+  return subjects.map((subject) => {
+    const units =
+      subject.units && subject.units.length > 0
+        ? subject.units
+        : generateDefaultUnits(subject.name, subject.id);
+    const totalConfidence = units.reduce((sum, u) => sum + (u.confidence || 0), 0);
+    const progress = units.length > 0 ? Math.round(totalConfidence / units.length) : 0;
+    return {
+      ...subject,
+      units,
+      progress,
+    };
+  });
+};
+
+/**
+ * Loads curriculum progress from warm local cache synchronously when needed.
+ */
+export const getCurriculumProgress = (userId: string, branch: string, semester: string): Subject[] => {
+  const normBranch = (branch || 'cse').toLowerCase();
+  const normSem = semester || '1';
+  if (typeof window === 'undefined') return buildDefaultSubjects(normBranch, normSem);
+
   const storageKey = getStorageKey(userId, normBranch, normSem);
 
   try {
     const cachedData = localStorage.getItem(storageKey);
     if (cachedData) {
       const parsed = JSON.parse(cachedData) as Subject[];
-      // Make sure units are initialized
-      let updated = false;
-      const verified = parsed.map(subject => {
-        if (!subject.units || subject.units.length === 0) {
-          subject.units = generateDefaultUnits(subject.name, subject.id);
-          subject.progress = 0;
-          updated = true;
-        }
-        return subject;
-      });
-
-      if (updated) {
-        localStorage.setItem(storageKey, JSON.stringify(verified));
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return normalizeSubjects(parsed);
       }
-      return verified;
     }
   } catch (error) {
-    console.error("Error reading curriculum progress from localStorage:", error);
+    console.error("Error reading cached curriculum progress:", error);
   }
 
-  // Generate default if not found
-  const branchData = DEFAULT_CURRICULUM[normBranch] || DEFAULT_CURRICULUM.cse;
-  const subjects = branchData[normSem] || branchData["1"] || [];
+  return buildDefaultSubjects(normBranch, normSem);
+};
 
-  const initializedSubjects = subjects.map(subject => {
-    const units = generateDefaultUnits(subject.name, subject.id);
-    return {
-      ...subject,
-      progress: 0,
-      units
-    };
-  });
+/**
+ * Subscribes to live Firestore curriculum progress for a user's branch & semester.
+ * Syncs across all devices in real time and automatically seeds/migrates initial data.
+ */
+export const subscribeCurriculumProgress = (
+  userId: string,
+  branch: string,
+  semester: string,
+  onChange: (subjects: Subject[]) => void
+): (() => void) => {
+  const normBranch = (branch || 'cse').toLowerCase();
+  const normSem = semester || '1';
+  const docId = getCurriculumDocId(normBranch, normSem);
+  const progressRef = doc(db, 'users', userId, 'curriculumProgress', docId);
+  const storageKey = getStorageKey(userId, normBranch, normSem);
 
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(initializedSubjects));
-  } catch (error) {
-    console.error("Error saving initialized curriculum progress:", error);
-  }
+  return onSnapshot(
+    progressRef,
+    async (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.data();
+        const rawSubjects = Array.isArray(data?.subjects) ? (data.subjects as Subject[]) : [];
+        const verified =
+          rawSubjects.length > 0
+            ? normalizeSubjects(rawSubjects)
+            : buildDefaultSubjects(normBranch, normSem);
 
-  return initializedSubjects;
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(storageKey, JSON.stringify(verified));
+          } catch {
+            // ignore storage quota errors
+          }
+        }
+        onChange(verified);
+        return;
+      }
+
+      // First-time seed into Firestore (migrating local cache if it has existing progress)
+      const initialSubjects = getCurriculumProgress(userId, normBranch, normSem);
+      onChange(initialSubjects);
+      try {
+        await setDoc(progressRef, {
+          branch: normBranch,
+          semester: normSem,
+          subjects: initialSubjects,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        console.error("Error seeding Firestore curriculum progress:", err);
+      }
+    },
+    (error) => {
+      console.error("Error subscribing to curriculum progress:", error);
+    }
+  );
+};
+
+/**
+ * Subscribes to live Firestore study stats (streak, quiz count, blueprints count) across devices.
+ */
+export const subscribeStudyStats = (
+  userId: string,
+  onChange: (stats: UserStudyStats) => void
+): (() => void) => {
+  const statsRef = doc(db, 'users', userId, 'studyStats', 'summary');
+
+  return onSnapshot(
+    statsRef,
+    async (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.data();
+        const stats: UserStudyStats = {
+          streak: Number(data?.streak ?? 0),
+          lastActive: String(data?.lastActive ?? ''),
+          totalQuizzes: Number(data?.totalQuizzes ?? 0),
+          blueprintsCount: Number(data?.blueprintsCount ?? 0),
+        };
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(`user_study_stats_${userId}`, JSON.stringify(stats));
+          } catch {
+            // ignore
+          }
+        }
+        onChange(stats);
+        return;
+      }
+
+      let initialStats: UserStudyStats = {
+        streak: 0,
+        lastActive: '',
+        totalQuizzes: 0,
+        blueprintsCount: 0,
+      };
+      if (typeof window !== 'undefined') {
+        try {
+          const cached = localStorage.getItem(`user_study_stats_${userId}`);
+          if (cached) {
+            const parsed = JSON.parse(cached) as Partial<UserStudyStats>;
+            initialStats = {
+              streak: Number(parsed.streak ?? 0),
+              lastActive: String(parsed.lastActive ?? ''),
+              totalQuizzes: Number(parsed.totalQuizzes ?? 0),
+              blueprintsCount: Number(parsed.blueprintsCount ?? 0),
+            };
+          }
+        } catch {
+          // ignore
+        }
+      }
+      onChange(initialStats);
+      try {
+        await setDoc(statsRef, {
+          ...initialStats,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        console.error("Error initializing study stats in Firestore:", err);
+      }
+    },
+    (error) => {
+      console.error("Error subscribing to study stats:", error);
+    }
+  );
 };
 
 /**
@@ -381,9 +527,9 @@ export const calculateUnitConfidence = (unit: Unit): number => {
 };
 
 /**
- * Updates progress metrics for a specific unit in the student's curriculum.
+ * Updates progress metrics for a specific unit in Firestore (and local cache) so it syncs across devices.
  */
-export const updateUnitProgress = (
+export const updateUnitProgress = async (
   userId: string,
   branch: string,
   semester: string,
@@ -391,17 +537,26 @@ export const updateUnitProgress = (
   unitId: string,
   activityType: 'quiz' | 'blueprint' | 'flashcards' | 'notes',
   quizScore?: number
-): Subject[] => {
-  if (typeof window === 'undefined') return [];
-
+): Promise<Subject[]> => {
   const normBranch = (branch || 'cse').toLowerCase();
   const normSem = semester || '1';
-  const subjects = getCurriculumProgress(userId, normBranch, normSem);
+  const docId = getCurriculumDocId(normBranch, normSem);
+  const progressRef = doc(db, 'users', userId, 'curriculumProgress', docId);
   const storageKey = getStorageKey(userId, normBranch, normSem);
 
-  const updatedSubjects = subjects.map(subject => {
+  let currentSubjects = getCurriculumProgress(userId, normBranch, normSem);
+  try {
+    const snap = await getDoc(progressRef);
+    if (snap.exists() && Array.isArray(snap.data()?.subjects) && snap.data().subjects.length > 0) {
+      currentSubjects = normalizeSubjects(snap.data().subjects as Subject[]);
+    }
+  } catch (err) {
+    console.error("Error fetching Firestore curriculum progress before update:", err);
+  }
+
+  const updatedSubjects = currentSubjects.map((subject) => {
     if (subject.id === subjectId) {
-      const updatedUnits = subject.units.map(unit => {
+      const updatedUnits = subject.units.map((unit) => {
         if (unit.id === unitId) {
           const updatedUnit = { ...unit };
 
@@ -424,67 +579,111 @@ export const updateUnitProgress = (
         return unit;
       });
 
-      // Recalculate average progress for subject
       const totalConfidence = updatedUnits.reduce((sum, u) => sum + u.confidence, 0);
       const averageProgress = updatedUnits.length > 0 ? Math.round(totalConfidence / updatedUnits.length) : 0;
 
       return {
         ...subject,
         units: updatedUnits,
-        progress: averageProgress
+        progress: averageProgress,
       };
     }
     return subject;
   });
 
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(updatedSubjects));
-  } catch (error) {
-    console.error("Error saving updated curriculum progress:", error);
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(updatedSubjects));
+    } catch (error) {
+      console.error("Error saving updated curriculum progress cache:", error);
+    }
   }
 
-  // Update study streak / active metrics
-  updateActivityStats(userId);
+  try {
+    await setDoc(
+      progressRef,
+      {
+        branch: normBranch,
+        semester: normSem,
+        subjects: updatedSubjects,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (error) {
+    console.error("Error saving curriculum progress to Firestore:", error);
+  }
+
+  await updateActivityStats(userId, activityType);
 
   return updatedSubjects;
 };
 
 /**
- * Helper to update user study stats in local storage for the dashboard cards.
+ * Updates user study streak and totals in Firestore so dashboard stats sync across devices.
  */
-export const updateActivityStats = (userId: string) => {
-  if (typeof window === 'undefined') return;
-
-  const key = `user_study_stats_${userId}`;
+export const updateActivityStats = async (
+  userId: string,
+  activityType?: 'quiz' | 'blueprint' | 'flashcards' | 'notes' | 'focus'
+): Promise<void> => {
+  const statsRef = doc(db, 'users', userId, 'studyStats', 'summary');
   try {
-    const statsStr = localStorage.getItem(key);
-    const stats = statsStr ? JSON.parse(statsStr) : {
-      streak: 1,
-      lastActive: new Date().toDateString(),
-      totalQuizzes: 0,
-      blueprintsCount: 0
-    };
+    const snap = await getDoc(statsRef);
+    const existing = snap.exists() ? (snap.data() as Partial<UserStudyStats>) : {};
 
     const today = new Date().toDateString();
-    if (stats.lastActive !== today) {
-      const yesterday = new Date();
-      yesterday.setDate(yesterday.getDate() - 1);
-      if (stats.lastActive === yesterday.toDateString()) {
-        stats.streak += 1;
+    const yesterdayDate = new Date();
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+    const yesterday = yesterdayDate.toDateString();
+
+    let streak = Number(existing.streak ?? 0);
+    const lastActive = String(existing.lastActive ?? '');
+
+    if (lastActive !== today) {
+      if (lastActive === yesterday) {
+        streak = Math.max(1, streak + 1);
       } else {
-        stats.streak = 1; // Reset streak
+        streak = 1;
       }
-      stats.lastActive = today;
+    } else if (streak === 0) {
+      streak = 1;
     }
 
-    localStorage.setItem(key, JSON.stringify(stats));
+    const totalQuizzes =
+      Number(existing.totalQuizzes ?? 0) + (activityType === 'quiz' ? 1 : 0);
+    const blueprintsCount =
+      Number(existing.blueprintsCount ?? 0) + (activityType === 'blueprint' ? 1 : 0);
+
+    const nextStats: UserStudyStats = {
+      streak,
+      lastActive: today,
+      totalQuizzes,
+      blueprintsCount,
+    };
+
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(`user_study_stats_${userId}`, JSON.stringify(nextStats));
+      } catch {
+        // ignore
+      }
+    }
+
+    await setDoc(
+      statsRef,
+      {
+        ...nextStats,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
   } catch (err) {
-    console.error("Error updating activity stats:", err);
+    console.error("Error updating activity stats in Firestore:", err);
   }
 };
 
 /**
- * Caches user profile for easy cross-page parameter retrievals.
+ * Caches user profile locally for synchronous lookups while Firestore profile loads.
  */
 export const cacheUserProfile = (userId: string, branch: string, semester: string) => {
   if (typeof window === 'undefined') return;
@@ -510,19 +709,59 @@ export const getCachedUserProfile = (userId: string): CachedProfile => {
 };
 
 /**
- * Resets progress.
+ * Resolves user branch & semester from Firestore (syncing local cache) for cross-device accuracy.
  */
-export const resetCurriculumProgress = (userId: string, branch: string, semester: string): Subject[] => {
-  if (typeof window === 'undefined') return [];
+export const resolveUserProfile = async (userId: string): Promise<CachedProfile> => {
+  try {
+    const snap = await getDoc(doc(db, 'users', userId));
+    if (snap.exists()) {
+      const data = snap.data();
+      const profile = {
+        branch: String(data?.branch || 'cse').toLowerCase(),
+        semester: String(data?.semester || '1'),
+      };
+      cacheUserProfile(userId, profile.branch, profile.semester);
+      return profile;
+    }
+  } catch (err) {
+    console.error("Error resolving user profile from Firestore:", err);
+  }
+  return getCachedUserProfile(userId);
+};
+
+/**
+ * Resets curriculum progress in Firestore and local cache.
+ */
+export const resetCurriculumProgress = async (
+  userId: string,
+  branch: string,
+  semester: string
+): Promise<Subject[]> => {
   const normBranch = (branch || 'cse').toLowerCase();
   const normSem = semester || '1';
+  const docId = getCurriculumDocId(normBranch, normSem);
+  const progressRef = doc(db, 'users', userId, 'curriculumProgress', docId);
   const storageKey = getStorageKey(userId, normBranch, normSem);
+  const freshSubjects = buildDefaultSubjects(normBranch, normSem);
 
-  try {
-    localStorage.removeItem(storageKey);
-  } catch (error) {
-    console.error("Error removing curriculum progress:", error);
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(freshSubjects));
+    } catch (error) {
+      console.error("Error resetting curriculum progress cache:", error);
+    }
   }
 
-  return getCurriculumProgress(userId, normBranch, normSem);
+  try {
+    await setDoc(progressRef, {
+      branch: normBranch,
+      semester: normSem,
+      subjects: freshSubjects,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.error("Error resetting curriculum progress in Firestore:", error);
+  }
+
+  return freshSubjects;
 };

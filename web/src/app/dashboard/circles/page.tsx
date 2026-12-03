@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { db } from '@/lib/firebase';
-import { collection, query, where, onSnapshot, addDoc, serverTimestamp, doc, getDoc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, addDoc, serverTimestamp, doc, getDoc, setDoc, updateDoc, increment } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
 import { useMounted } from '@/hooks/useMounted';
 
@@ -25,6 +25,7 @@ interface CircleItem {
   id: string;
   name: string;
   description?: string;
+  creatorName?: string;
   memberCount?: number;
 }
 
@@ -50,33 +51,53 @@ export default function CirclesPage() {
   useEffect(() => {
     if (!user || !mounted) return;
 
-    const fetchUser = async () => {
-      const userDoc = await getDoc(doc(db, 'users', user.uid));
-      if (userDoc.exists()) setUserData(userDoc.data() as CircleUserData);
-    };
-    fetchUser();
+    let unsubCircles: (() => void) | undefined;
+    let activeBranch = '';
 
-    // Fetch circles for the user's branch
-    const q = query(
-      collection(db, 'circles'),
-      where('branch', '==', userData?.branch || 'cse')
+    const subscribeForBranch = (branchName: string) => {
+      const norm = branchName || 'cse';
+      if (norm === activeBranch && unsubCircles) return;
+      activeBranch = norm;
+      if (unsubCircles) unsubCircles();
+      const q = query(collection(db, 'circles'), where('branch', '==', norm));
+      unsubCircles = onSnapshot(q, (snapshot) => {
+        const docs = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data() as Omit<CircleItem, 'id'>),
+        }));
+        setCircles(docs);
+        setLoadingData(false);
+      });
+    };
+
+    subscribeForBranch('cse');
+
+    const unsubUser = onSnapshot(
+      doc(db, 'users', user.uid),
+      (userDoc) => {
+        if (userDoc.exists()) {
+          const data = userDoc.data() as CircleUserData;
+          setUserData(data);
+          subscribeForBranch(data.branch || 'cse');
+        }
+      },
+      (err) => {
+        console.error('Error listening to user profile on circles page:', err);
+      }
     );
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const docs = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<CircleItem, 'id'>) }));
-      setCircles(docs);
-      setLoadingData(false);
-    });
-
-    return () => unsubscribe();
-  }, [user, mounted, userData?.branch]);
+    return () => {
+      unsubUser();
+      if (unsubCircles) unsubCircles();
+    };
+  }, [user, mounted]);
 
   const handleCreateCircle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCircleName || !user) return;
 
     try {
-      await addDoc(collection(db, 'circles'), {
+      const circleDoc = await addDoc(collection(db, 'circles'), {
         name: newCircleName,
         description: newCircleDesc,
         branch: userData?.branch || 'cse',
@@ -86,12 +107,31 @@ export default function CirclesPage() {
         memberCount: 1,
         createdAt: serverTimestamp()
       });
+      await setDoc(doc(db, 'users', user.uid, 'joinedCircles', circleDoc.id), {
+        joinedAt: serverTimestamp(),
+      });
       setNewCircleName('');
       setNewCircleDesc('');
       setIsCreateModalOpen(false);
     } catch (error) {
       console.error('Error creating circle:', error);
     }
+  };
+
+  const handleOpenCircle = async (circleId: string) => {
+    if (user) {
+      try {
+        const joinedRef = doc(db, 'users', user.uid, 'joinedCircles', circleId);
+        const joinedSnap = await getDoc(joinedRef);
+        if (!joinedSnap.exists()) {
+          await setDoc(joinedRef, { joinedAt: serverTimestamp() });
+          await updateDoc(doc(db, 'circles', circleId), { memberCount: increment(1) });
+        }
+      } catch (err) {
+        console.error('Error recording circle membership:', err);
+      }
+    }
+    router.push(`/dashboard/circles/chat?id=${circleId}`);
   };
 
   if (!mounted || loading || !user) return null;
@@ -125,7 +165,7 @@ export default function CirclesPage() {
                 whileHover={{ y: -5 }}
                 key={circle.id}
                 className="bg-white p-8 rounded-3xl border border-[#F1F5F9] shadow-sm hover:shadow-xl hover:border-indigo-200 transition-all cursor-pointer group"
-                onClick={() => router.push(`/dashboard/circles/chat?id=${circle.id}`)}
+                onClick={() => void handleOpenCircle(circle.id)}
               >
                 <div className="flex justify-between items-start mb-6">
                   <div className="w-14 h-14 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center group-hover:bg-indigo-600 group-hover:text-white transition-all">
@@ -133,7 +173,7 @@ export default function CirclesPage() {
                   </div>
                   <div className="flex items-center gap-2 px-3 py-1 bg-slate-50 rounded-full">
                     <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-                    <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Active Now</span>
+                    <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Live Room</span>
                   </div>
                 </div>
 
@@ -141,15 +181,13 @@ export default function CirclesPage() {
                 <p className="text-sm text-[#64748B] font-medium mb-6 line-clamp-2">{circle.description || 'Discuss topics, share resources, and study together for exams.'}</p>
 
                 <div className="pt-6 border-t border-slate-50 flex items-center justify-between">
-                  <div className="flex items-center gap-4">
-                    <div className="flex -space-x-2">
-                      {[1,2,3].map(i => (
-                        <div key={i} className="w-8 h-8 rounded-full border-2 border-white bg-slate-100 flex items-center justify-center overflow-hidden">
-                          <img src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${circle.id + i}`} alt="Avatar" />
-                        </div>
-                      ))}
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full border-2 border-white bg-indigo-50 text-indigo-700 font-bold text-xs flex items-center justify-center">
+                      {(circle.creatorName || 'S').charAt(0).toUpperCase()}
                     </div>
-                    <span className="text-xs font-bold text-slate-400">{circle.memberCount || 1} Members</span>
+                    <span className="text-xs font-bold text-slate-500">
+                      {circle.memberCount || 1} {circle.memberCount === 1 ? 'Member' : 'Members'}
+                    </span>
                   </div>
                   <div className="text-indigo-600 font-bold text-sm flex items-center gap-2 group-hover:translate-x-1 transition-transform">
                     Join Circle <ArrowRight size={16} />
