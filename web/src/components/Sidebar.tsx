@@ -16,7 +16,8 @@ import {
   Brain,
   CalendarRange,
   Timer,
-  ShieldCheck
+  ShieldCheck,
+  Mic
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { signOut } from 'firebase/auth';
@@ -31,6 +32,7 @@ const Sidebar = () => {
     { name: 'My Library', icon: Folder, path: '/dashboard/library' },
     { name: 'Saved Notes', icon: Bookmark, path: '/dashboard/saved' },
     { name: 'AI Assistant', icon: LayoutDashboard, path: '/dashboard/ai' },
+    { name: 'Voice Assistant', icon: Mic, path: '/dashboard/voice' },
     { name: 'AI Study Center', icon: Brain, path: '/dashboard/ai-tools' },
     { name: 'AI Study Planner', icon: CalendarRange, path: '/dashboard/planner' },
     { name: 'Focus Space', icon: Timer, path: '/dashboard/focus' },
