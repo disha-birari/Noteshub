@@ -8,6 +8,8 @@ import { db } from '@/lib/firebase';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { cacheUserProfile, resetCurriculumProgress } from '@/lib/curriculumData';
 import { Settings, Save, RotateCcw, Check, Loader2, User } from 'lucide-react';
+import UniversitySelect from '@/components/UniversitySelect';
+import { verifyRealUniversity } from '@/lib/universities';
 
 const BRANCH_OPTIONS = [
   { id: 'cse', label: 'Computer Science Engineering (CSE)' },
@@ -24,6 +26,7 @@ export default function SettingsPage() {
   const [branch, setBranch] = useState('cse');
   const [year, setYear] = useState('1');
   const [semester, setSemester] = useState('1');
+  const [university, setUniversity] = useState('');
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedMessage, setSavedMessage] = useState('');
@@ -45,9 +48,11 @@ export default function SettingsPage() {
           const b = data.branch || 'cse';
           const y = data.year?.toString() || '1';
           const s = data.semester?.toString() || '1';
+          const u = data.university || '';
           setBranch(b);
           setYear(y);
           setSemester(s);
+          setUniversity(u);
           cacheUserProfile(user.uid, b, s);
         }
         setLoadingProfile(false);
@@ -67,12 +72,27 @@ export default function SettingsPage() {
     setSavedMessage('');
     setErrorMessage('');
     try {
+      let cleanUniversity = university.trim();
+      if (cleanUniversity) {
+        const univCheck = await verifyRealUniversity(cleanUniversity);
+        if (!univCheck.valid) {
+          setErrorMessage(
+            univCheck.message || 'Please select a verified existing university from the dropdown.'
+          );
+          setSaving(false);
+          return;
+        }
+        cleanUniversity = univCheck.canonicalName || cleanUniversity;
+        setUniversity(cleanUniversity);
+      }
+
       await setDoc(
         doc(db, 'users', user.uid),
         {
           branch,
           year,
           semester,
+          ...(cleanUniversity ? { university: cleanUniversity } : {}),
           onboardingCompleted: true,
           updatedAt: new Date().toISOString(),
         },
@@ -185,6 +205,17 @@ export default function SettingsPage() {
                 ))}
               </select>
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">
+              University / Institution (Real Existing Registry)
+            </label>
+            <UniversitySelect
+              value={university}
+              onChange={setUniversity}
+              placeholder="Search your real university (e.g. Savitribai Phule Pune University, IIT Bombay)..."
+            />
           </div>
 
           {savedMessage && (

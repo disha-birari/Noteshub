@@ -61,6 +61,7 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
   const [semesterFilter, setSemesterFilter] = useState<string>(initialSemester);
   const [branchFilter, setBranchFilter] = useState<string>(initialBranch.toLowerCase());
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [universityFilter, setUniversityFilter] = useState<string>('all');
   const [subjectFilter, setSubjectFilter] = useState<string>(
     initialSubject === 'all' ? 'all' : normalizeSubjectKey(initialSubject)
   );
@@ -80,6 +81,14 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
     };
   }, [currentUserId]);
 
+  const availableUniversities = useMemo(() => {
+    const set = new Set<string>();
+    notes.forEach((n) => {
+      if (n.university?.trim()) set.add(n.university.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [notes]);
+
   const branchFilteredNotes = useMemo(() => {
     return notes.filter((note) => {
       if (branchFilter !== 'all') {
@@ -92,16 +101,20 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
       if (categoryFilter !== 'all') {
         if ((note.category || 'Lecture notes').toLowerCase() !== categoryFilter.toLowerCase()) return false;
       }
+      if (universityFilter !== 'all') {
+        if ((note.university || '').trim().toLowerCase() !== universityFilter.toLowerCase()) return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchesTitle = note.title?.toLowerCase().includes(q);
         const matchesSubject = note.subject?.toLowerCase().includes(q);
         const matchesCategory = note.category?.toLowerCase().includes(q);
-        if (!matchesTitle && !matchesSubject && !matchesCategory) return false;
+        const matchesUniv = note.university?.toLowerCase().includes(q);
+        if (!matchesTitle && !matchesSubject && !matchesCategory && !matchesUniv) return false;
       }
       return true;
     });
-  }, [notes, branchFilter, semesterFilter, categoryFilter, searchQuery]);
+  }, [notes, branchFilter, semesterFilter, categoryFilter, universityFilter, searchQuery]);
 
   // Collect available canonical subjects for the active semester/branch filter
   const availableSubjects = useMemo(() => {
@@ -191,6 +204,24 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
               </option>
             ))}
           </select>
+
+          {availableUniversities.length > 0 && (
+            <select
+              value={universityFilter}
+              onChange={(e) => {
+                setUniversityFilter(e.target.value);
+                setSubjectFilter('all');
+              }}
+              className="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:border-indigo-500 max-w-[220px]"
+            >
+              <option value="all">All Universities</option>
+              {availableUniversities.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         {/* Semester Tabs */}

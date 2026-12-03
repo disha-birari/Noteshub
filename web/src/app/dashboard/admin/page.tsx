@@ -6,6 +6,8 @@ import { useAuth } from '@/hooks/useAuth';
 import { useMounted } from '@/hooks/useMounted';
 import Sidebar from '@/components/Sidebar';
 import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
+import UniversitySelect from '@/components/UniversitySelect';
+import { verifyRealUniversity } from '@/lib/universities';
 import { db } from '@/lib/firebase';
 import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { deleteNoteCompletely, uploadFile } from '@/lib/storage';
@@ -182,6 +184,17 @@ export default function AdminUploadPage() {
   const handleUploadAll = async () => {
     if (!user || queue.length === 0 || uploadingAll) return;
 
+    let resolvedUniversity: string | undefined = university.trim() || undefined;
+    if (resolvedUniversity) {
+      const check = await verifyRealUniversity(resolvedUniversity);
+      if (!check.valid) {
+        alert(check.message || 'Please select a verified existing university from the dropdown.');
+        return;
+      }
+      resolvedUniversity = check.canonicalName || resolvedUniversity;
+      setUniversity(resolvedUniversity);
+    }
+
     setUploadingAll(true);
     const year = Math.ceil(Math.max(1, Number(semester) || 1) / 2).toString();
     const seenBatchKeys = new Set<string>();
@@ -209,7 +222,7 @@ export default function AdminUploadPage() {
           subject: resolvedSubject,
           branch,
           semester,
-          university: university || undefined,
+          university: resolvedUniversity,
           category: item.category,
         });
       } catch (validationErr: unknown) {
@@ -244,7 +257,7 @@ export default function AdminUploadPage() {
           branch,
           semester,
           year,
-          university: university || undefined,
+          university: resolvedUniversity,
           category: item.category,
           description: extractedDescription || undefined,
           userId: user.uid,
@@ -353,14 +366,12 @@ export default function AdminUploadPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">
-                University (Optional)
+                University (Verified Existing · Optional)
               </label>
-              <input
-                type="text"
+              <UniversitySelect
                 value={university}
-                onChange={(e) => setUniversity(e.target.value)}
-                placeholder="e.g. SPPU, Mumbai University"
-                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-sm outline-none focus:border-indigo-500"
+                onChange={setUniversity}
+                placeholder="Search real university (e.g. SPPU, Mumbai University)..."
               />
             </div>
 
