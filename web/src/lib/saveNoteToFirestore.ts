@@ -14,6 +14,8 @@ export interface NoteExtraMetadata {
   fileSize?: number;
   filePath?: string;
   contentHash?: string;
+  textHash?: string;
+  visualHash?: string;
   subjectKey?: string;
 }
 

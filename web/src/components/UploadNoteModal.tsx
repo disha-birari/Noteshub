@@ -17,14 +17,18 @@ import {
 } from 'lucide-react';
 import { uploadFile } from '@/lib/storage';
 import { Button } from './ui/button';
-import { extractTextFromPDF } from '@/lib/pdfParser';
+import { computePDFVisualHash, extractTextFromPDF } from '@/lib/pdfParser';
 import { extractTextFromImage } from '@/lib/tesseractParser';
 import { useMounted } from '@/hooks/useMounted';
 import {
   ALLOWED_CATEGORIES,
+  areVisualHashesSimilar,
   buildNoteDuplicateKey,
   checkDuplicateNote,
   computeFileHash,
+  computeImageVisualHash,
+  computeTextHash,
+  computeTextSimilarity,
   formatFileSize,
   formatSubjectLabel,
   getCurriculumSubjectSuggestions,
@@ -45,6 +49,8 @@ interface WizardFileItem {
   id: string;
   file: File;
   contentHash: string;
+  textHash?: string;
+  visualHash?: string;
   university: string;
   course: string;
   semester: string;
@@ -196,9 +202,13 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
     setGlobalError('');
     setSubmitting(true);
 
-    // Phase 1: Verify all items' required Details & duplicate constraints before uploading anything
+    // Phase 1: Verify all items' required Details, content hashes, & duplicate constraints before uploading anything
     const batchKeys = new Set<string>();
     const batchHashes = new Set<string>();
+    const batchTextHashes = new Set<string>();
+    const batchVisualHashes: string[] = [];
+    const batchTexts: string[] = [];
+    const preparedMeta = new Map<string, { description: string; textHash?: string; visualHash?: string }>();
     let hasValidationError = false;
 
     for (const item of items) {
@@ -215,6 +225,26 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
           category: item.category,
         });
 
+        let finalDesc = item.description;
+        const isPdf = validated.mimeType === 'application/pdf' || validated.fileExt === 'pdf';
+        if (!finalDesc && isPdf) {
+          try {
+            finalDesc = (await extractTextFromPDF(item.file)).slice(0, 50000);
+          } catch {
+            // Non-blocking if PDF has scanned/handwritten images only
+          }
+        }
+
+        const textHash = item.textHash ?? (await computeTextHash(finalDesc));
+        let visualHash = item.visualHash;
+        if (!visualHash) {
+          if (isPdf && !textHash) {
+            visualHash = await computePDFVisualHash(item.file);
+          } else if (validated.mimeType.startsWith('image/')) {
+            visualHash = await computeImageVisualHash(item.file);
+          }
+        }
+
         const dupKey = buildNoteDuplicateKey(
           validated.branch,
           validated.semester,
@@ -224,8 +254,21 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
         if (batchHashes.has(item.contentHash) || batchKeys.has(dupKey)) {
           throw new Error('Duplicate note inside this upload batch.');
         }
+        if (textHash && batchTextHashes.has(textHash)) {
+          throw new Error('Duplicate PDF content inside this upload batch.');
+        }
+        if (batchTexts.some((prevText) => computeTextSimilarity(finalDesc, prevText) >= 0.8)) {
+          throw new Error('Duplicate PDF text content inside this upload batch.');
+        }
+        if (visualHash && batchVisualHashes.some((vh) => areVisualHashesSimilar(visualHash, vh))) {
+          throw new Error('Duplicate handwritten/scanned page inside this upload batch.');
+        }
+
         batchHashes.add(item.contentHash);
         batchKeys.add(dupKey);
+        if (textHash) batchTextHashes.add(textHash);
+        if (visualHash) batchVisualHashes.push(visualHash);
+        if (finalDesc.trim()) batchTexts.push(finalDesc);
 
         const dupCheck = await checkDuplicateNote({
           branch: validated.branch,
@@ -233,13 +276,19 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
           subject: validated.subject,
           title: validated.title,
           contentHash: item.contentHash,
+          textHash,
+          visualHash,
+          extractedText: finalDesc,
           fileName: item.file.name,
           fileSize: item.file.size,
         });
 
         if (dupCheck.isDuplicate) {
-          throw new Error(dupCheck.reason || 'Duplicate note already exists.');
+          throw new Error(dupCheck.reason || 'Duplicate note or duplicate PDF content already exists.');
         }
+
+        preparedMeta.set(item.id, { description: finalDesc, textHash, visualHash });
+        updateItem(item.id, { description: finalDesc, textHash, visualHash });
       } catch (err: unknown) {
         hasValidationError = true;
         updateItem(item.id, {
@@ -249,25 +298,19 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
     }
 
     if (hasValidationError) {
-      setGlobalError('Please fix the highlighted details before publishing.');
+      setGlobalError('Please fix the highlighted duplicate or validation errors before publishing.');
       setSubmitting(false);
       return;
     }
 
-    // Phase 2: All details verified — upload each file + extract text if empty
+    // Phase 2: All details & content checks passed — upload each file cleanly
     let allSucceeded = true;
     for (const item of items) {
       if (item.publishedDocId) continue;
 
       try {
-        let finalDesc = item.description;
-        if (!finalDesc && (item.file.type === 'application/pdf' || item.file.name.toLowerCase().endsWith('.pdf'))) {
-          try {
-            finalDesc = (await extractTextFromPDF(item.file)).slice(0, 50000);
-          } catch {
-            // Non-blocking if PDF has scanned images only
-          }
-        }
+        const meta = preparedMeta.get(item.id);
+        const finalDesc = meta?.description ?? item.description;
 
         const year = Math.ceil(Math.max(1, Number(item.semester) || 1) / 2).toString();
         const res = await uploadFile(item.file, {
@@ -279,6 +322,8 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
           university: item.university || undefined,
           category: item.category,
           description: finalDesc || undefined,
+          textHash: meta?.textHash ?? item.textHash,
+          visualHash: meta?.visualHash ?? item.visualHash,
           userId: user.uid,
         });
 

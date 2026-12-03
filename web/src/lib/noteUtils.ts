@@ -4,6 +4,7 @@ export const ALLOWED_BRANCHES = ['all', 'cse', 'ee', 'me', 'civil', 'chemical'] 
 export const ALLOWED_SEMESTERS = ['1', '2', '3', '4', '5', '6', '7', '8'] as const;
 export const ALLOWED_CATEGORIES = [
   'Lecture notes',
+  'Handwritten notes',
   'Tutorial work',
   'Question bank / PYQs',
   'Lab manual',
@@ -33,6 +34,9 @@ export interface GroupableNote {
   fileSize?: number;
   filePath?: string;
   contentHash?: string;
+  textHash?: string;
+  visualHash?: string;
+  description?: string;
   views?: number;
   likes?: number;
   downloads?: number;
@@ -203,7 +207,140 @@ export async function computeFileHash(file: File): Promise<string> {
 }
 
 /**
- * Checks Cloud Firestore for duplicate notes in the same semester/branch/subject or identical file hash.
+ * Strips PDF page headers, punctuation, and redundant whitespace to get canonical text for content comparison.
+ */
+export function normalizeExtractedText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/---\s*page\s*\d+\s*---/gi, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Computes a SHA-256 hash of normalized PDF/OCR text content so re-saved or re-compressed PDFs
+ * with identical text content are detected as duplicates.
+ */
+export async function computeTextHash(text?: string): Promise<string | undefined> {
+  if (!text) return undefined;
+  const normalized = normalizeExtractedText(text);
+  if (normalized.length < 40) return undefined;
+
+  if (typeof window === 'undefined' || !window.crypto?.subtle) {
+    return undefined;
+  }
+  const encoded = new TextEncoder().encode(normalized);
+  const digest = await window.crypto.subtle.digest('SHA-256', encoded);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function buildShingles(words: string[]): Set<string> {
+  if (words.length < 5) return new Set(words);
+  const shingles = new Set<string>();
+  for (let i = 0; i <= words.length - 3; i++) {
+    shingles.add(`${words[i]} ${words[i + 1]} ${words[i + 2]}`);
+  }
+  return shingles;
+}
+
+/**
+ * Computes Jaccard similarity (0..1) over 3-word shingles of normalized extracted text.
+ */
+export function computeTextSimilarity(textA?: string, textB?: string): number {
+  if (!textA || !textB) return 0;
+  const normA = normalizeExtractedText(textA);
+  const normB = normalizeExtractedText(textB);
+  if (normA.length < 60 || normB.length < 60) return 0;
+  if (normA === normB) return 1;
+
+  const setA = buildShingles(normA.split(' ').filter(Boolean));
+  const setB = buildShingles(normB.split(' ').filter(Boolean));
+  if (setA.size === 0 || setB.size === 0) return 0;
+
+  let intersection = 0;
+  for (const item of setA) {
+    if (setB.has(item)) intersection++;
+  }
+  const union = setA.size + setB.size - intersection;
+  return union > 0 ? intersection / union : 0;
+}
+
+/**
+ * Computes a 64-bit grayscale difference hash (16-char hex) from a rendered 9x8 canvas.
+ */
+export function computeDHashFromCanvas(canvas: HTMLCanvasElement): string | undefined {
+  const ctx = canvas.getContext('2d');
+  if (!ctx || canvas.width < 9 || canvas.height < 8) return undefined;
+  const imgData = ctx.getImageData(0, 0, 9, 8).data;
+  const gray: number[] = [];
+  for (let i = 0; i < imgData.length; i += 4) {
+    gray.push(0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2]);
+  }
+  let bits = '';
+  for (let row = 0; row < 8; row++) {
+    for (let col = 0; col < 8; col++) {
+      const idx = row * 9 + col;
+      bits += gray[idx] > gray[idx + 1] ? '1' : '0';
+    }
+  }
+  let hex = '';
+  for (let i = 0; i < 64; i += 4) {
+    hex += parseInt(bits.slice(i, i + 4), 2).toString(16);
+  }
+  return hex;
+}
+
+/**
+ * Computes a 64-bit visual difference hash for an image file (for scanned/handwritten image deduplication).
+ */
+export async function computeImageVisualHash(file: File): Promise<string | undefined> {
+  if (typeof window === 'undefined' || !file.type.startsWith('image/')) return undefined;
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Failed to decode image for visual hash.'));
+        el.src = objectUrl;
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = 9;
+      canvas.height = 8;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return undefined;
+      ctx.drawImage(img, 0, 0, 9, 8);
+      return computeDHashFromCanvas(canvas);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Compares two 16-char hex 64-bit visual dHashes (true if Hamming distance <= 6 bits).
+ */
+export function areVisualHashesSimilar(hashA?: string, hashB?: string): boolean {
+  if (!hashA || !hashB || hashA.length !== 16 || hashB.length !== 16) return false;
+  if (hashA === hashB) return true;
+  let diffBits = 0;
+  for (let i = 0; i < 16; i++) {
+    const xor = parseInt(hashA[i], 16) ^ parseInt(hashB[i], 16);
+    if (Number.isNaN(xor)) return false;
+    diffBits += ((xor >> 3) & 1) + ((xor >> 2) & 1) + ((xor >> 1) & 1) + (xor & 1);
+    if (diffBits > 6) return false;
+  }
+  return true;
+}
+
+/**
+ * Checks Cloud Firestore for duplicate notes by raw file hash, PDF/OCR text content hash & similarity,
+ * scanned/handwritten visual hash, or duplicate title/file in overlapping semester & branch.
  */
 export async function checkDuplicateNote(params: {
   branch: string;
@@ -211,37 +348,65 @@ export async function checkDuplicateNote(params: {
   subject: string;
   title: string;
   contentHash?: string;
+  textHash?: string;
+  visualHash?: string;
+  extractedText?: string;
   fileName?: string;
   fileSize?: number;
 }): Promise<{ isDuplicate: boolean; reason?: string }> {
   const { db } = await import('./firebase');
-  const { collection, getDocs, query, where } = await import('firebase/firestore');
+  const { collection, getDocs } = await import('firebase/firestore');
 
   const normBranch = params.branch.toLowerCase();
   const normSem = params.semester.toString();
   const normSubjectKey = normalizeSubjectKey(params.subject);
   const targetDupKey = buildNoteDuplicateKey(normBranch, normSem, params.subject, params.title);
 
-  // Query notes in this semester (bounded per semester) to detect exact content, title, or file duplicates
-  const semQuery = query(collection(db, 'notes'), where('semester', '==', normSem));
-  const snapshot = await getDocs(semQuery);
+  // Inspect existing notes globally so identical PDFs / duplicate content cannot bypass via different title or semester
+  const snapshot = await getDocs(collection(db, 'notes'));
 
   for (const docSnap of snapshot.docs) {
     const existing = docSnap.data() as GroupableNote;
+    const existingSem = existing.semester?.toString() || '1';
     const existingBranch = (existing.branch || 'general').toLowerCase();
-    const branchOverlaps =
-      existingBranch === normBranch || existingBranch === 'all' || normBranch === 'all';
-
-    if (!branchOverlaps) continue;
-
-    const existingSubjectKey = normalizeSubjectKey(existing.subject || existing.subjectKey || '');
+    const label = `"${existing.title || 'Untitled'}" (Sem ${existingSem} · ${existing.subject || 'General'})`;
 
     if (params.contentHash && existing.contentHash && existing.contentHash === params.contentHash) {
       return {
         isDuplicate: true,
-        reason: `Duplicate file detected: "${existing.title || 'Untitled'}" in Sem ${normSem} (${existing.subject || 'General'}) already uses this exact file.`,
+        reason: `Duplicate file detected: ${label} already uses this exact file.`,
       };
     }
+
+    if (params.textHash && existing.textHash && existing.textHash === params.textHash) {
+      return {
+        isDuplicate: true,
+        reason: `Duplicate PDF content detected: ${label} already contains this exact document text.`,
+      };
+    }
+
+    if (params.visualHash && existing.visualHash && areVisualHashesSimilar(params.visualHash, existing.visualHash)) {
+      return {
+        isDuplicate: true,
+        reason: `Duplicate handwritten/scanned page detected: ${label} already matches this visual page content.`,
+      };
+    }
+
+    if (params.extractedText && existing.description) {
+      const similarity = computeTextSimilarity(params.extractedText, existing.description);
+      if (similarity >= 0.8) {
+        return {
+          isDuplicate: true,
+          reason: `Duplicate PDF content detected (${Math.round(similarity * 100)}% text overlap with ${label}).`,
+        };
+      }
+    }
+
+    const branchOverlaps =
+      existingBranch === normBranch || existingBranch === 'all' || normBranch === 'all';
+    if (existingSem !== normSem || !branchOverlaps) continue;
+
+    const existingSubjectKey = normalizeSubjectKey(existing.subject || existing.subjectKey || '');
 
     const existingDupKey = buildNoteDuplicateKey(
       existingBranch,

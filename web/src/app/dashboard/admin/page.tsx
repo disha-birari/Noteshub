@@ -124,15 +124,8 @@ export default function AdminUploadPage() {
     e.target.value = '';
 
     const subjectValue = formatSubjectLabel(defaultSubject || 'General');
-    const existingHashesInSem = new Set(
-      allNotes
-        .filter((n) => {
-          const sameSem = (n.semester?.toString() || '1') === semester;
-          const nb = (n.branch || 'general').toLowerCase();
-          return sameSem && (nb === branch || nb === 'all' || branch === 'all');
-        })
-        .map((n) => n.contentHash)
-        .filter(Boolean)
+    const existingHashes = new Set(
+      allNotes.map((n) => n.contentHash).filter(Boolean)
     );
     const queuedHashes = new Set(queue.map((q) => q.contentHash));
 
@@ -156,7 +149,7 @@ export default function AdminUploadPage() {
       } else if (file.size > MAX_NOTE_SIZE_BYTES) {
         status = 'error';
         error = 'Exceeds 25MB size limit.';
-      } else if (existingHashesInSem.has(contentHash) || queuedHashes.has(contentHash)) {
+      } else if (existingHashes.has(contentHash) || queuedHashes.has(contentHash)) {
         status = 'duplicate';
         error = 'Duplicate file already exists or queued.';
       } else {
