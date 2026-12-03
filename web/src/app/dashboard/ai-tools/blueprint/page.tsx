@@ -12,12 +12,11 @@ import {
   query, 
   where, 
   orderBy,
-  serverTimestamp,
-  doc,
-  getDoc
+  serverTimestamp
 } from 'firebase/firestore';
 import { updateUnitProgress, getCachedUserProfile } from '@/lib/curriculumData';
 import { generateAI } from '@/lib/aiClient';
+import { useMounted } from '@/hooks/useMounted';
 import { 
   TrendingUp, 
   Sparkles, 
@@ -26,22 +25,60 @@ import {
   ChevronRight, 
   Loader2, 
   Award, 
-  BookOpen, 
   Plus, 
   X, 
-  MessageSquare, 
   Brain, 
   Check,
   ListTodo,
-  Clock,
   Send,
   Calendar,
   AlertTriangle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
+interface BlueprintNote {
+  id: string;
+  title: string;
+  subject?: string;
+  description?: string;
+}
+
+interface BlueprintUnit {
+  unitNumber?: number;
+  title: string;
+  priority: string;
+  frequencyCount?: number;
+  estimatedWeightage?: number;
+  keyFocusConcepts?: string[];
+}
+
+interface BlueprintPrediction {
+  id: string;
+  question: string;
+  estimatedMarks?: number;
+  unit: string;
+  modelAnswer: string;
+}
+
+interface BlueprintData {
+  id?: string;
+  subject: string;
+  syllabusText?: string;
+  pyqText?: string;
+  units?: BlueprintUnit[];
+  predictions?: BlueprintPrediction[];
+  markingSchemeInsights?: string[];
+  createdAt?: unknown;
+}
+
+interface BlueprintChatMsg {
+  id: string;
+  role: string;
+  text: string;
+}
+
 function BlueprintContent() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const noteId = searchParams.get('noteId');
@@ -50,32 +87,33 @@ function BlueprintContent() {
   const unitId = searchParams.get('unitId');
 
   // Core States
-  const [mounted, setMounted] = useState(false);
+  const mounted = useMounted();
   const [activeTab, setActiveTab] = useState<'analysis' | 'chat'>('analysis');
-  const [loadingNotes, setLoadingNotes] = useState(true);
-  const [notes, setNotes] = useState<any[]>([]);
+  const [notes, setNotes] = useState<BlueprintNote[]>([]);
   
-  // Ingestion States
-  const [subjectName, setSubjectName] = useState('');
-  const [syllabusText, setSyllabusText] = useState('');
+  // Ingestion States (pre-populate immediately when launched with ?topic=...)
+  const [subjectName, setSubjectName] = useState(queryTopic || '');
+  const [syllabusText, setSyllabusText] = useState(
+    queryTopic ? `Syllabus and key learning outcomes regarding: ${queryTopic}` : ''
+  );
   const [pyqText, setPyqText] = useState('');
   
   // Selected notes references
-  const [selectedSyllabusNoteId, setSelectedSyllabusNoteId] = useState('');
+  const [selectedSyllabusNoteId, setSelectedSyllabusNoteId] = useState(noteId || '');
   const [selectedPyqNoteId, setSelectedPyqNoteId] = useState('');
 
   // Blueprint Analysis States
   const [analyzing, setAnalyzing] = useState(false);
-  const [blueprint, setBlueprint] = useState<any>(null);
+  const [blueprint, setBlueprint] = useState<BlueprintData | null>(null);
   
   // Past Blueprints States
-  const [pastBlueprints, setPastBlueprints] = useState<any[]>([]);
+  const [pastBlueprints, setPastBlueprints] = useState<BlueprintData[]>([]);
   const [showPastList, setShowPastList] = useState(false);
   const [loadingPast, setLoadingPast] = useState(false);
 
   // RAG Grounded Chat States
   const [chatInput, setChatInput] = useState('');
-  const [chatMessages, setChatMessages] = useState<any[]>([]);
+  const [chatMessages, setChatMessages] = useState<BlueprintChatMsg[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
@@ -83,43 +121,49 @@ function BlueprintContent() {
   const [expandedPredictionId, setExpandedPredictionId] = useState<string | null>(null);
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
+    if (mounted && !loading && !user) {
+      router.push('/auth');
+    }
+  }, [mounted, loading, user, router]);
 
   // Fetch Library Notes for Selection
   useEffect(() => {
     if (!user || !mounted) return;
 
-    setLoadingNotes(true);
     const q = query(
       collection(db, 'notes'),
       where('uploadedBy', '==', user.uid)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const allNotes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+      const allNotes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<BlueprintNote, 'id'>) }));
       setNotes(allNotes);
-      setLoadingNotes(false);
+      if (noteId) {
+        const matchingNote = allNotes.find(n => n.id === noteId);
+        if (matchingNote) {
+          setSubjectName(prev => prev || matchingNote.subject || matchingNote.title);
+          setSyllabusText(prev => prev || `Course Notes/Syllabus for ${matchingNote.title}:\n${matchingNote.description || ''}`);
+          setSelectedSyllabusNoteId(noteId);
+        }
+      }
     }, (error) => {
       console.error("Error loading notes:", error);
-      setLoadingNotes(false);
     });
 
     return () => unsubscribe();
-  }, [user, mounted]);
+  }, [user, mounted, noteId]);
 
   // Load Past Blueprints from Firestore
   useEffect(() => {
     if (!user || !mounted) return;
 
-    setLoadingPast(true);
     const blueprintQuery = query(
       collection(db, 'users', user.uid, 'blueprints'),
       orderBy('createdAt', 'desc')
     );
 
     const unsubscribe = onSnapshot(blueprintQuery, (snapshot) => {
-      const plans = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+      const plans = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<BlueprintData, 'id'>) }));
       setPastBlueprints(plans);
       setLoadingPast(false);
     }, (err) => {
@@ -129,24 +173,6 @@ function BlueprintContent() {
 
     return () => unsubscribe();
   }, [user, mounted]);
-
-  // Auto-fill from incoming search parameters
-  useEffect(() => {
-    if (!mounted || notes.length === 0) return;
-
-    if (noteId) {
-      const matchingNote = notes.find(n => n.id === noteId);
-      if (matchingNote) {
-        setSubjectName(matchingNote.subject || matchingNote.title);
-        setSyllabusText(`Course Notes/Syllabus for ${matchingNote.title}:
-${matchingNote.description || ''}`);
-        setSelectedSyllabusNoteId(noteId);
-      }
-    } else if (queryTopic) {
-      setSubjectName(queryTopic);
-      setSyllabusText(`Syllabus and key learning outcomes regarding: ${queryTopic}`);
-    }
-  }, [noteId, queryTopic, notes, mounted]);
 
   // Auto-scroll chat to bottom
   useEffect(() => {
@@ -201,15 +227,15 @@ ${matchingNote.description || ''}`);
 
     setAnalyzing(true);
     try {
-      // 1. Generate comparative blueprint via Gemini
-      const result = await generateAI({
+      // 1. Generate comparative blueprint via AI
+      const result = (await generateAI({
         type: 'blueprint',
         syllabusText,
         pyqText
-      });
+      })) as BlueprintData;
       const data = result;
       
-      const fullBlueprint = {
+      const fullBlueprint: BlueprintData = {
         ...data,
         subject: subjectName.trim(),
         syllabusText,
@@ -248,16 +274,17 @@ I have fully indexed your course syllabus and previous year questions. I will an
       ]);
       setActiveTab('analysis');
 
-    } catch (err) {
+    } catch (err: unknown) {
       console.error("Blueprint generation failed:", err);
-      alert("An error occurred during Gemini Grounding analysis. Please ensure your API key in .env.local is valid.");
+      const message = err instanceof Error ? err.message : String(err);
+      alert(`An error occurred during Exam Blueprint analysis: ${message}`);
     } finally {
       setAnalyzing(false);
     }
   };
 
   // Load a pre-existing blueprint
-  const handleSelectPastBlueprint = (plan: any) => {
+  const handleSelectPastBlueprint = (plan: BlueprintData) => {
     setBlueprint(plan);
     setSubjectName(plan.subject);
     setSyllabusText(plan.syllabusText || '');
@@ -275,11 +302,9 @@ I have fully indexed your course syllabus and previous year questions. I will an
   };
 
   // Grounded RAG Chat Process
-  const handleSendChatMessage = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!chatInput.trim() || !blueprint || chatLoading) return;
+  const sendBlueprintChat = async (userMessage: string) => {
+    if (!userMessage.trim() || !blueprint || chatLoading) return;
 
-    const userMessage = chatInput.trim();
     setChatInput('');
     setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'user', text: userMessage }]);
     setChatLoading(true);
@@ -303,26 +328,27 @@ I have fully indexed your course syllabus and previous year questions. I will an
         message: userMessage
       });
 
-      setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: result }]);
-    } catch (err: any) {
+      setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: String(result) }]);
+    } catch (err: unknown) {
       console.error("Grounded chat query failed:", err);
+      const message = err instanceof Error ? err.message : "Sorry, I had trouble contacting my cognitive server. Please try again.";
       setChatMessages(prev => [...prev, { 
         id: Date.now().toString(), 
         role: 'model', 
-        text: err.message || "Sorry, I had trouble contacting my cognitive server. Please try again." 
+        text: message
       }]);
     } finally {
       setChatLoading(false);
     }
   };
 
+  const handleSendChatMessage = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    await sendBlueprintChat(chatInput.trim());
+  };
+
   const triggerQuickPrompt = (text: string) => {
-    setChatInput(text);
-    setTimeout(() => {
-      // Trigger via ref or form submit
-      const btn = document.getElementById('chat-submit-btn');
-      if (btn) btn.click();
-    }, 100);
+    void sendBlueprintChat(text);
   };
 
   if (!mounted) return null;
@@ -435,7 +461,7 @@ I have fully indexed your course syllabus and previous year questions. I will an
                           <div>
                             <h3 className="font-bold text-slate-800 text-sm group-hover:text-indigo-600 transition-colors">{plan.subject}</h3>
                             <p className="text-[10px] text-slate-400 font-bold mt-1 uppercase">
-                              Key Target: {plan.units?.find((u: any) => u.priority === 'MUST STUDY')?.title || 'High-yielding chapters'}
+                              Key Target: {plan.units?.find((u) => u.priority === 'MUST STUDY')?.title || 'High-yielding chapters'}
                             </p>
                           </div>
                           <div className="mt-auto pt-2 text-[10px] font-bold text-indigo-600 flex items-center gap-0.5">
@@ -632,7 +658,7 @@ I have fully indexed your course syllabus and previous year questions. I will an
                             </div>
 
                             <div className="space-y-3">
-                              {blueprint.units?.map((unit: any) => {
+                              {blueprint.units?.map((unit) => {
                                 const isHigh = unit.priority === 'MUST STUDY';
                                 const isMed = unit.priority === 'RECOMMENDED';
                                 return (
@@ -662,7 +688,7 @@ I have fully indexed your course syllabus and previous year questions. I will an
                                         ))}
                                       </div>
                                     </div>
-                                    <div className="flex md:flex-col items-start md:items-end justify-between md:justify-center shrink-0 border-t md:border-t-0 border-slate-150 pt-2.5 md:pt-0">
+                                    <div className="flex md:flex-col items-start md:items-end justify-between md:justify-center shrink-0 border-t md:border-t-0 border-slate-200 pt-2.5 md:pt-0">
                                       <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Exam Occurrences</span>
                                       <span className="text-lg font-black text-slate-800">{unit.frequencyCount || 0} times</span>
                                     </div>
@@ -704,7 +730,7 @@ I have fully indexed your course syllabus and previous year questions. I will an
                             </div>
 
                             <div className="space-y-4">
-                              {blueprint.units?.map((unit: any) => (
+                              {blueprint.units?.map((unit) => (
                                 <div key={unit.title} className="space-y-1.5">
                                   <div className="flex justify-between text-xs font-bold text-slate-700">
                                     <span className="truncate pr-4">{unit.title}</span>
@@ -733,7 +759,7 @@ I have fully indexed your course syllabus and previous year questions. I will an
                             </div>
 
                             <div className="space-y-3">
-                              {blueprint.predictions?.map((pred: any) => {
+                              {blueprint.predictions?.map((pred) => {
                                 const isExpanded = expandedPredictionId === pred.id;
                                 return (
                                   <div 
@@ -869,7 +895,7 @@ I have fully indexed your course syllabus and previous year questions. I will an
                             value={chatInput}
                             onChange={(e) => setChatInput(e.target.value)}
                             placeholder={`Ask study questions grounded in ${blueprint.subject}...`}
-                            className="flex-1 px-4 h-12 bg-slate-50 border border-slate-150 rounded-xl outline-none focus:border-indigo-500 transition-all font-semibold text-xs text-slate-700"
+                            className="flex-1 px-4 h-12 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 transition-all font-semibold text-xs text-slate-700"
                           />
                           <button
                             id="chat-submit-btn"
@@ -895,7 +921,7 @@ I have fully indexed your course syllabus and previous year questions. I will an
                             <div className="flex items-center gap-2 text-slate-700 font-bold text-xs">
                               <FileText size={16} className="text-slate-400" /> Syllabus Grounded
                             </div>
-                            <p className="text-[10px] text-slate-400 font-medium leading-relaxed truncate-3-lines">
+                            <p className="text-[10px] text-slate-400 font-medium leading-relaxed line-clamp-3">
                               {blueprint.syllabusText?.substring(0, 150)}...
                             </p>
                           </div>
@@ -904,7 +930,7 @@ I have fully indexed your course syllabus and previous year questions. I will an
                             <div className="flex items-center gap-2 text-slate-700 font-bold text-xs">
                               <FileText size={16} className="text-slate-400" /> PYQs Grounded
                             </div>
-                            <p className="text-[10px] text-slate-400 font-medium leading-relaxed truncate-3-lines">
+                            <p className="text-[10px] text-slate-400 font-medium leading-relaxed line-clamp-3">
                               {blueprint.pyqText?.substring(0, 150)}...
                             </p>
                           </div>

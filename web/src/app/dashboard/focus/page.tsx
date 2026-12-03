@@ -1,35 +1,40 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import { useAuth } from '@/hooks/useAuth';
+import { useMounted } from '@/hooks/useMounted';
 import { db } from '@/lib/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { 
-  Timer, 
   Play, 
   Pause, 
   RotateCcw, 
   Volume2, 
   VolumeX, 
-  Award, 
   Flame,
   Music,
   CloudRain,
   Coffee,
-  Sparkles,
-  CheckCircle2,
   Loader2
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
+
+const FOCUS_DURATIONS = {
+  study: 25 * 60,
+  short: 5 * 60,
+  long: 15 * 60
+} as const;
 
 export default function FocusPage() {
   const { user, loading } = useAuth();
-  const [mounted, setMounted] = useState(false);
+  const router = useRouter();
+  const mounted = useMounted();
 
   // Timer Configuration
   const [mode, setMode] = useState<'study' | 'short' | 'long'>('study');
-  const [timeLeft, setTimeLeft] = useState(25 * 60);
+  const [timeLeft, setTimeLeft] = useState<number>(FOCUS_DURATIONS.study);
   const [isActive, setIsActive] = useState(false);
   const [completedSessions, setCompletedSessions] = useState(0);
 
@@ -51,15 +56,13 @@ export default function FocusPage() {
   const rainRef = useRef<HTMLAudioElement | null>(null);
   const cafeRef = useRef<HTMLAudioElement | null>(null);
 
-  // Initial durations
-  const durations = {
-    study: 25 * 60,
-    short: 5 * 60,
-    long: 15 * 60
-  };
+  useEffect(() => {
+    if (mounted && !loading && !user) {
+      router.push('/auth');
+    }
+  }, [mounted, loading, user, router]);
 
   useEffect(() => {
-    setMounted(true);
     // Initialize audio elements
     lofiRef.current = new Audio('https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3');
     lofiRef.current.loop = true;
@@ -78,38 +81,14 @@ export default function FocusPage() {
     };
   }, []);
 
-  // Timer Countdown Logic
-  useEffect(() => {
-    let interval: any = null;
-
-    if (isActive && timeLeft > 0) {
-      interval = setInterval(() => {
-        setTimeLeft(time => time - 1);
-      }, 1000);
-    } else if (timeLeft === 0 && isActive) {
-      handleSessionComplete();
-    }
-
-    return () => clearInterval(interval);
-  }, [isActive, timeLeft]);
-
   // Sync mode times
-  const changeMode = (newMode: 'study' | 'short' | 'long') => {
+  const changeMode = useCallback((newMode: 'study' | 'short' | 'long') => {
     setIsActive(false);
     setMode(newMode);
-    setTimeLeft(durations[newMode]);
-  };
+    setTimeLeft(FOCUS_DURATIONS[newMode]);
+  }, []);
 
-  const toggleTimer = () => {
-    setIsActive(!isActive);
-  };
-
-  const resetTimer = () => {
-    setIsActive(false);
-    setTimeLeft(durations[mode]);
-  };
-
-  const handleSessionComplete = async () => {
+  const handleSessionComplete = useCallback(async () => {
     setIsActive(false);
     setCompletedSessions(prev => prev + 1);
     
@@ -128,7 +107,7 @@ export default function FocusPage() {
         await addDoc(collection(db, 'users', user.uid, 'activity'), {
           type: 'focus_session',
           mode: mode,
-          durationMinutes: durations[mode] / 60,
+          durationMinutes: FOCUS_DURATIONS[mode] / 60,
           timestamp: serverTimestamp()
         });
       } catch (err) {
@@ -144,6 +123,40 @@ export default function FocusPage() {
       alert("☕ Break complete! Back to studying.");
       changeMode('study');
     }
+  }, [user, mode, changeMode]);
+
+  // Timer Countdown Logic
+  const onCompleteRef = useRef(handleSessionComplete);
+  useEffect(() => {
+    onCompleteRef.current = handleSessionComplete;
+  }, [handleSessionComplete]);
+
+  useEffect(() => {
+    if (!isActive) return;
+
+    const interval = setInterval(() => {
+      setTimeLeft((prev) => {
+        if (prev <= 1) {
+          clearInterval(interval);
+          setTimeout(() => {
+            void onCompleteRef.current();
+          }, 0);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [isActive]);
+
+  const toggleTimer = () => {
+    setIsActive(!isActive);
+  };
+
+  const resetTimer = () => {
+    setIsActive(false);
+    setTimeLeft(FOCUS_DURATIONS[mode]);
   };
 
   // Audio Toggles
@@ -179,7 +192,7 @@ export default function FocusPage() {
   };
 
   // SVG Progress Ring calculations
-  const totalDuration = durations[mode];
+  const totalDuration = FOCUS_DURATIONS[mode];
   const radius = 120;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (timeLeft / totalDuration) * circumference;

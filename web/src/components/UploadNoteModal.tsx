@@ -2,18 +2,18 @@
 
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Upload, FileText, Check, AlertCircle, Loader2, Sparkles, HelpCircle } from 'lucide-react';
+import { X, Upload, FileText, Check, AlertCircle, Loader2, Sparkles } from 'lucide-react';
 import { uploadFile } from '@/lib/storage';
 import { Button } from './ui/button';
-import { generateAI } from '@/lib/aiClient';
 import { extractTextFromPDF } from '@/lib/pdfParser';
 import { extractTextFromImage } from '@/lib/tesseractParser';
+import { useMounted } from '@/hooks/useMounted';
 
 interface UploadNoteModalProps {
   isOpen: boolean;
   onClose: () => void;
-  user: any;
-  userData: any;
+  user: { uid: string } | null;
+  userData: { branch?: string; semester?: string } | null;
   onUploadSuccess: () => void;
 }
 
@@ -26,26 +26,9 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
   const [extracting, setExtracting] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle');
-  const [mounted, setMounted] = useState(false);
-
-  React.useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useMounted();
 
   if (!mounted) return null;
-
-  // Browser FileReader file to base64 converter (kept for backward compatibility if needed elsewhere, though unused now)
-  const fileToBase64 = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = () => {
-        const base64Str = (reader.result as string).split(',')[1];
-        resolve(base64Str);
-      };
-      reader.onerror = (error) => reject(error);
-    });
-  };
 
   // Multimodal AI OCR Content Extraction - Now 100% Client-Side, Free, and Private
   const handleAIExtract = async () => {
@@ -66,9 +49,10 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
 
       setDescription(extractedText);
       setShowPreview(true);
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("AI OCR Ingestion failed:", error);
-      alert("AI OCR extraction failed: " + (error.message || error));
+      const message = error instanceof Error ? error.message : String(error);
+      alert("AI OCR extraction failed: " + message);
     } finally {
       setExtracting(false);
     }
@@ -143,7 +127,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
             <div className="p-8">
               <div className="flex justify-between items-center mb-6 border-b border-slate-50 pb-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-indigo-50 text-indigo-650 rounded-xl flex items-center justify-center border border-indigo-100">
+                  <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center border border-indigo-100">
                     <Upload size={20} />
                   </div>
                   <div>
@@ -219,7 +203,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
 
                 {/* AI MULTIMODAL OCR CONTAINER */}
                 {file && (
-                  <div className="p-4 bg-slate-50 border border-slate-150 rounded-2xl space-y-4">
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-4">
                     <div className="flex justify-between items-center">
                       <div>
                         <span className="text-[9px] font-black text-indigo-500 uppercase tracking-widest block">AI Study Assistant</span>
@@ -296,7 +280,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
                   <motion.div 
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="flex items-center gap-2 p-4 bg-red-50 text-red-650 rounded-xl text-xs font-semibold border border-red-100"
+                    className="flex items-center gap-2 p-4 bg-red-50 text-red-600 rounded-xl text-xs font-semibold border border-red-100"
                   >
                     <AlertCircle size={18} />
                     Failed to save notes assets. Check storage bucket boundaries.

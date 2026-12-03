@@ -19,21 +19,32 @@ import {
   FolderOpen
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useMounted } from '@/hooks/useMounted';
+
+interface NoteItem {
+  id: string;
+  title?: string;
+  subject?: string;
+  branch?: string;
+  semester?: string;
+}
 
 export default function AIToolsPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
 
-  const [notes, setNotes] = useState<any[]>([]);
+  const [notes, setNotes] = useState<NoteItem[]>([]);
   const [loadingNotes, setLoadingNotes] = useState(true);
   const [selectedNoteId, setSelectedNoteId] = useState<string>('');
   const [customTopic, setCustomTopic] = useState('');
   const [useCustomText, setUseCustomText] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useMounted();
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
+    if (mounted && !loading && !user) {
+      router.push('/auth');
+    }
+  }, [mounted, loading, user, router]);
 
   useEffect(() => {
     if (!user || !mounted) return;
@@ -45,7 +56,7 @@ export default function AIToolsPage() {
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const allNotes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+      const allNotes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<NoteItem, 'id'>) }));
       setNotes(allNotes);
       if (allNotes.length > 0) {
         setSelectedNoteId(allNotes[0].id);
@@ -271,19 +282,19 @@ export default function AIToolsPage() {
                   onClick={() => handleLaunchTool('workspace')}
                   className="p-6 bg-gradient-to-br from-indigo-50/50 to-violet-50/50 border border-indigo-100 hover:border-indigo-400 rounded-3xl cursor-pointer transition-all flex flex-col gap-4 text-left group hover:shadow-xl shadow-slate-100 sm:col-span-2"
                 >
-                  <div className="w-12 h-12 bg-indigo-650 text-white rounded-2xl flex items-center justify-center shadow-md">
+                  <div className="w-12 h-12 bg-indigo-600 text-white rounded-2xl flex items-center justify-center shadow-md">
                     <Sparkles size={22} className="animate-pulse" />
                   </div>
                   <div>
                     <span className="text-[9px] font-black text-indigo-600 bg-white border border-indigo-100 rounded-full px-2.5 py-1 uppercase tracking-widest block w-fit">
                       ⭐️ Recommended Unified Experience
                     </span>
-                    <h3 className="font-bold text-[#1E293B] text-base group-hover:text-indigo-650 transition-colors mt-3">AI Study Workspace</h3>
+                    <h3 className="font-bold text-[#1E293B] text-base group-hover:text-indigo-600 transition-colors mt-3">AI Study Workspace</h3>
                     <p className="text-xs text-slate-500 font-semibold leading-relaxed mt-2">
                       Access all interactive modules in one unified hub! Generate concise Summaries, study 3D Flashcards, practice with MCQs, and chat directly with your Grounded AI Tutor.
                     </p>
                   </div>
-                  <div className="mt-auto pt-4 text-xs font-black text-indigo-650 flex items-center gap-1">
+                  <div className="mt-auto pt-4 text-xs font-black text-indigo-600 flex items-center gap-1">
                     Open Unified Workspace <ChevronRight size={14} className="group-hover:translate-x-1 transition-transform" />
                   </div>
                 </motion.div>

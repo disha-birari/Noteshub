@@ -1,24 +1,19 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import { useAuth } from '@/hooks/useAuth';
+import { useMounted } from '@/hooks/useMounted';
 import { db } from '@/lib/firebase';
-import { doc, getDoc, setDoc, doc as firestoreDoc, collection, onSnapshot, query } from 'firebase/firestore';
+import { doc, getDoc, setDoc, collection, onSnapshot, query } from 'firebase/firestore';
 import { generateAI } from '@/lib/aiClient';
 import { 
   CalendarRange, 
   Sparkles, 
   ChevronRight, 
   Check, 
-  Clock, 
-  TrendingUp, 
-  Loader2, 
-  Bookmark,
-  Calendar,
-  AlertCircle,
-  Activity,
-  FolderOpen
+  Loader2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -28,10 +23,32 @@ interface PlanDay {
   tasks: string[];
 }
 
+interface PlannerUserData {
+  branch?: string;
+  semester?: string;
+}
+
+interface StudyPlan {
+  id: string;
+  subject: string;
+  examDate: string;
+  daysRemaining: number;
+  branch: string;
+  semester: string;
+  plan: PlanDay[];
+  progress: string[];
+  updatedAt: string;
+}
+
+function sanitizePlanDocId(subjectName: string): string {
+  return subjectName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'study_plan';
+}
+
 export default function PlannerPage() {
   const { user, loading } = useAuth();
-  const [mounted, setMounted] = useState(false);
-  const [userData, setUserData] = useState<any>(null);
+  const router = useRouter();
+  const mounted = useMounted();
+  const [userData, setUserData] = useState<PlannerUserData | null>(null);
 
   // Form inputs
   const [subject, setSubject] = useState('');
@@ -40,13 +57,15 @@ export default function PlannerPage() {
 
   // Planner states
   const [generating, setGenerating] = useState(false);
-  const [savedPlans, setSavedPlans] = useState<any[]>([]);
-  const [activePlan, setActivePlan] = useState<any>(null);
+  const [savedPlans, setSavedPlans] = useState<StudyPlan[]>([]);
+  const [activePlan, setActivePlan] = useState<StudyPlan | null>(null);
   const [checkedTasks, setCheckedTasks] = useState<string[]>([]); // "day-idx" values
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
+    if (mounted && !loading && !user) {
+      router.push('/auth');
+    }
+  }, [mounted, loading, user, router]);
 
   // Fetch user data and saved plans
   useEffect(() => {
@@ -55,7 +74,7 @@ export default function PlannerPage() {
     const fetchUser = async () => {
       const userDoc = await getDoc(doc(db, 'users', user.uid));
       if (userDoc.exists()) {
-        setUserData(userDoc.data());
+        setUserData(userDoc.data() as PlannerUserData);
       }
       setLoadingUser(false);
     };
@@ -64,12 +83,14 @@ export default function PlannerPage() {
     // Listen to saved plans
     const q = query(collection(db, 'users', user.uid, 'studyPlans'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const plans = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const plans = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<StudyPlan, 'id'>) }));
       setSavedPlans(plans);
-      if (plans.length > 0 && !activePlan) {
-        // Default to first saved plan
-        setActivePlan(plans[0]);
-        setCheckedTasks((plans[0] as any).progress || []);
+      if (plans.length > 0) {
+        setActivePlan(prev => {
+          if (prev) return prev;
+          setCheckedTasks(plans[0].progress || []);
+          return plans[0];
+        });
       }
     }, (error) => {
       console.error("Error loading plans:", error);
@@ -80,13 +101,13 @@ export default function PlannerPage() {
 
   const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!subject || !examDate || !user || !userData) return;
+    if (!subject || !examDate || !user) return;
 
-    // Calculate days remaining
+    // Parse YYYY-MM-DD in local time to avoid UTC offset off-by-one errors
     const today = new Date();
-    today.setHours(0,0,0,0);
-    const target = new Date(examDate);
-    target.setHours(0,0,0,0);
+    today.setHours(0, 0, 0, 0);
+    const [y, m, d] = examDate.split('-').map(Number);
+    const target = new Date(y, m - 1, d);
     const diffTime = target.getTime() - today.getTime();
     const daysRemaining = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
@@ -106,19 +127,21 @@ export default function PlannerPage() {
         type: 'planner',
         subject,
         daysRemaining,
-        branch: userData.branch || 'cse',
-        semester: userData.semester || '1'
+        branch: userData?.branch || 'cse',
+        semester: userData?.semester || '1'
       });
 
       if (Array.isArray(generatedPlan)) {
-        const planDocRef = doc(db, 'users', user.uid, 'studyPlans', subject);
-        const planPayload = {
+        const planId = sanitizePlanDocId(subject);
+        const planDocRef = doc(db, 'users', user.uid, 'studyPlans', planId);
+        const planPayload: StudyPlan = {
+          id: planId,
           subject,
           examDate,
           daysRemaining,
-          branch: userData.branch || 'cse',
-          semester: userData.semester || '1',
-          plan: generatedPlan,
+          branch: userData?.branch || 'cse',
+          semester: userData?.semester || '1',
+          plan: generatedPlan as PlanDay[],
           progress: [],
           updatedAt: new Date().toISOString()
         };
@@ -153,7 +176,8 @@ export default function PlannerPage() {
 
     // Save to Firestore
     try {
-      const planDocRef = doc(db, 'users', user.uid, 'studyPlans', activePlan.subject);
+      const planId = activePlan.id || sanitizePlanDocId(activePlan.subject);
+      const planDocRef = doc(db, 'users', user.uid, 'studyPlans', planId);
       await setDoc(planDocRef, {
         progress: updatedTasks
       }, { merge: true });
@@ -162,7 +186,7 @@ export default function PlannerPage() {
     }
   };
 
-  const selectPlan = (plan: any) => {
+  const selectPlan = (plan: StudyPlan) => {
     setActivePlan(plan);
     setCheckedTasks(plan.progress || []);
   };

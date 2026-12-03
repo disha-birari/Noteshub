@@ -1,20 +1,16 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import { useMounted } from '@/hooks/useMounted';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Plus, 
   Search, 
   FileText, 
-  Folder, 
-  Clock, 
-  Settings, 
-  LogOut,
   Bell,
   Sparkles,
-  ArrowRight,
   ThumbsUp, 
   Eye, 
   Download, 
@@ -24,19 +20,17 @@ import {
   ChevronUp,
   Award,
   Flame,
-  Check,
   Zap,
   BarChart2,
   BookOpen,
   HelpCircle,
-  TrendingUp,
-  Loader2
+  TrendingUp
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import Sidebar from '@/components/Sidebar';
 import UploadNoteModal from '@/components/UploadNoteModal';
-import { auth, db } from '@/lib/firebase';
+import { db } from '@/lib/firebase';
 import { doc, getDoc, collection, query, where, onSnapshot } from 'firebase/firestore';
 import { incrementView, toggleLike, incrementDownload, toggleBookmark } from '@/lib/engagement';
 import { formatDistanceToNow } from 'date-fns';
@@ -44,22 +38,43 @@ import {
   getCurriculumProgress, 
   cacheUserProfile, 
   Subject, 
-  resetCurriculumProgress 
+  resetCurriculumProgress,
+  updateUnitProgress
 } from '@/lib/curriculumData';
+
+interface UserProfileData {
+  branch?: string;
+  semester?: string;
+  year?: string;
+  onboardingCompleted?: boolean;
+}
+
+interface DashboardNote {
+  id: string;
+  title?: string;
+  subject?: string;
+  url?: string;
+  semester?: string;
+  year?: string;
+  likes?: number;
+  downloads?: number;
+  views?: number;
+  qualityScore?: number;
+  createdAt?: { seconds: number };
+  recommendationScore?: number;
+}
 
 export default function DashboardPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
 
   // Profile and default data states
-  const [userData, setUserData] = useState<any>(null);
-  const [notes, setNotes] = useState<any[]>([]);
-  const [recommendedNotes, setRecommendedNotes] = useState<any[]>([]);
-  const [loadingData, setLoadingData] = useState(true);
+  const [userData, setUserData] = useState<UserProfileData | null>(null);
+  const [notes, setNotes] = useState<DashboardNote[]>([]);
+  const [recommendedNotes, setRecommendedNotes] = useState<DashboardNote[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [error, setError] = useState<string | null>(null);
 
-  const [mounted, setMounted] = useState(false);
+  const mounted = useMounted();
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
 
   // Tab View State: 'tracker' for curriculum, 'library' for original notes discovery
@@ -70,19 +85,19 @@ export default function DashboardPage() {
   const [expandedSubject, setExpandedSubject] = useState<string | null>(null);
   const [streak, setStreak] = useState<number>(1);
 
-  // Set mounted state
   useEffect(() => {
-    setMounted(true);
-  }, []);
+    if (mounted && !loading && !user) {
+      router.push('/auth');
+    }
+  }, [mounted, loading, user, router]);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     if (!user) return;
     try {
-      setLoadingData(true);
       const userDoc = await getDoc(doc(db, 'users', user.uid));
       
       if (userDoc.exists()) {
-        const data = userDoc.data();
+        const data = userDoc.data() as UserProfileData;
         setUserData(data);
 
         if (!data.onboardingCompleted) {
@@ -101,7 +116,7 @@ export default function DashboardPage() {
         try {
           const statsStr = localStorage.getItem(`user_study_stats_${user.uid}`);
           if (statsStr) {
-            const stats = JSON.parse(statsStr);
+            const stats = JSON.parse(statsStr) as { streak?: number };
             setStreak(stats.streak || 1);
           }
         } catch (err) {
@@ -118,7 +133,7 @@ export default function DashboardPage() {
         );
 
         const unsubscribe = onSnapshot(q, (snapshot) => {
-          let allNotes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+          const allNotes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<DashboardNote, 'id'>) }));
           
           // Scoring Algorithm
           const scoredNotes = allNotes.map(note => {
@@ -141,70 +156,42 @@ export default function DashboardPage() {
             return { ...note, recommendationScore: score };
           });
 
-          scoredNotes.sort((a, b) => b.recommendationScore - a.recommendationScore);
+          scoredNotes.sort((a, b) => (b.recommendationScore || 0) - (a.recommendationScore || 0));
 
           setRecommendedNotes(scoredNotes.slice(0, 4));
           setNotes(scoredNotes);
-          setLoadingData(false);
         });
 
         return unsubscribe;
       } else {
         router.push('/questionnaire');
-        setLoadingData(false);
       }
     } catch (error) {
       console.error("Error setting up data listener:", error);
-      setError("Failed to load dashboard data.");
-      setLoadingData(false);
     }
-  };
+  }, [user, router]);
 
   useEffect(() => {
-    let unsubscribe: any;
+    let unsubscribe: (() => void) | undefined;
     const setup = async () => {
       unsubscribe = await fetchData();
     };
     setup();
     return () => { if (unsubscribe) unsubscribe(); };
-  }, [user, router]);
+  }, [fetchData]);
 
   // Handle unit note review trigger
-  const handleReviewNotes = (subjectId: string, unitId: string, unitName: string) => {
+  const handleReviewNotes = (subjectId: string, unitId: string) => {
     if (!user || !userData) return;
-    // Mark notes as reviewed
-    const updated = resetCurriculumProgress(user.uid, userData.branch, userData.semester); // placeholder or call direct progress update
-    // Update local state
     const normBranch = (userData.branch || 'cse').toLowerCase();
     const normSem = userData.semester || '1';
-    
-    // Call progress update
-    const nextSubjects = getCurriculumProgress(user.uid, normBranch, normSem);
-    const updatedList = nextSubjects.map(sub => {
-      if (sub.id === subjectId) {
-        return {
-          ...sub,
-          units: sub.units.map(unit => {
-            if (unit.id === unitId) {
-              unit.notesReviewed = true;
-              // Recalculate
-              let notesScore = 20;
-              let flashcardsScore = unit.flashcardsReviewed ? 20 : 0;
-              let blueprintScore = unit.blueprintsGenerated > 0 ? 20 : 0;
-              let quizScore = (unit.bestQuizScore / 5) * 40;
-              unit.confidence = Math.min(100, Math.round(notesScore + flashcardsScore + blueprintScore + quizScore));
-            }
-            return unit;
-          })
-        };
-      }
-      return sub;
-    });
-    localStorage.setItem(`curriculum_progress_${user.uid}_${normBranch}_${normSem}`, JSON.stringify(updatedList));
+
+    // Update unit notes progress without resetting other curriculum progress
+    const updatedList = updateUnitProgress(user.uid, normBranch, normSem, subjectId, unitId, 'notes');
     setSubjects(updatedList);
 
-    // Redirect to libraries notes download
-    router.push(`/dashboard/library`);
+    // Redirect to library notes
+    router.push('/dashboard/library');
   };
 
   // Prevent hydration mismatch and wait for auth
@@ -240,7 +227,7 @@ export default function DashboardPage() {
 
   const handleResetProgress = () => {
     if (window.confirm("Are you sure you want to reset your curriculum progress? This will clear all confidence meters.")) {
-      const resetList = resetCurriculumProgress(user.uid, userData?.branch, userData?.semester);
+      const resetList = resetCurriculumProgress(user.uid, userData?.branch || 'cse', userData?.semester || '1');
       setSubjects(resetList);
     }
   };
@@ -301,7 +288,7 @@ export default function DashboardPage() {
           {/* Preparation Meter Card */}
           <div className="bg-white p-5 rounded-3xl border border-[#F1F5F9] shadow-sm flex items-center gap-4 relative overflow-hidden group">
             <div className="absolute -right-6 -bottom-6 w-20 h-20 bg-indigo-50 rounded-full blur-xl group-hover:scale-125 transition-transform" />
-            <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-650 flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
               <BarChart2 size={22} className="animate-pulse" />
             </div>
             <div>
@@ -316,7 +303,7 @@ export default function DashboardPage() {
           {/* Practice Quizzes Card */}
           <div className="bg-white p-5 rounded-3xl border border-[#F1F5F9] shadow-sm flex items-center gap-4 relative overflow-hidden group">
             <div className="absolute -right-6 -bottom-6 w-20 h-20 bg-emerald-50 rounded-full blur-xl group-hover:scale-125 transition-transform" />
-            <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-650 flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
               <Award size={22} />
             </div>
             <div>
@@ -329,7 +316,7 @@ export default function DashboardPage() {
           {/* Exam Blueprints Card */}
           <div className="bg-white p-5 rounded-3xl border border-[#F1F5F9] shadow-sm flex items-center gap-4 relative overflow-hidden group">
             <div className="absolute -right-6 -bottom-6 w-20 h-20 bg-violet-50 rounded-full blur-xl group-hover:scale-125 transition-transform" />
-            <div className="w-12 h-12 rounded-2xl bg-violet-50 text-violet-650 flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
               <Sparkles size={22} />
             </div>
             <div>
@@ -342,7 +329,7 @@ export default function DashboardPage() {
           {/* Streak Card */}
           <div className="bg-white p-5 rounded-3xl border border-[#F1F5F9] shadow-sm flex items-center gap-4 relative overflow-hidden group">
             <div className="absolute -right-6 -bottom-6 w-20 h-20 bg-orange-50 rounded-full blur-xl group-hover:scale-125 transition-transform" />
-            <div className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-655 flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
               <Flame size={22} className="animate-bounce" />
             </div>
             <div>
@@ -362,7 +349,7 @@ export default function DashboardPage() {
               className={`flex-1 sm:flex-initial px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer ${
                 activeView === 'tracker' 
                   ? 'bg-slate-900 text-white shadow-md' 
-                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-55'
+                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
               }`}
             >
               <Zap size={14} /> Curriculum Progress Tracker
@@ -372,7 +359,7 @@ export default function DashboardPage() {
               className={`flex-1 sm:flex-initial px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer ${
                 activeView === 'library' 
                   ? 'bg-slate-900 text-white shadow-md' 
-                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-55'
+                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
               }`}
             >
               <BookOpen size={14} /> Curated Study Materials
@@ -411,7 +398,7 @@ export default function DashboardPage() {
                     let textColor = "text-rose-600";
                     let bgBadge = "bg-rose-50";
                     if (subject.progress >= 75) {
-                      barColor = "bg-indigo-650";
+                      barColor = "bg-indigo-600";
                       textColor = "text-indigo-600";
                       bgBadge = "bg-indigo-50";
                     } else if (subject.progress >= 40) {
@@ -452,7 +439,7 @@ export default function DashboardPage() {
                               <div className={`h-full ${barColor} rounded-full`} style={{ width: `${subject.progress}%` }} />
                             </div>
 
-                            <div className="w-8 h-8 rounded-lg bg-slate-55 flex items-center justify-center text-slate-400 hover:text-slate-700">
+                            <div className="w-8 h-8 rounded-lg bg-slate-50 flex items-center justify-center text-slate-400 hover:text-slate-700">
                               {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                             </div>
                           </div>
@@ -476,7 +463,7 @@ export default function DashboardPage() {
                                   {subject.units?.map((unit, index) => {
                                     let unitBadgeColor = "bg-rose-50 text-rose-600 border border-rose-100";
                                     if (unit.confidence >= 75) {
-                                      unitBadgeColor = "bg-indigo-50 text-indigo-650 border border-indigo-100";
+                                      unitBadgeColor = "bg-indigo-50 text-indigo-600 border border-indigo-100";
                                     } else if (unit.confidence >= 40) {
                                       unitBadgeColor = "bg-amber-50 text-amber-600 border border-amber-100";
                                     }
@@ -522,7 +509,7 @@ export default function DashboardPage() {
                                         <div className="flex flex-wrap items-center gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-50">
                                           
                                           <button
-                                            onClick={() => handleReviewNotes(subject.id, unit.id, unit.name)}
+                                            onClick={() => handleReviewNotes(subject.id, unit.id)}
                                             className="px-3 h-8.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold rounded-lg text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
                                             title="View syllabus notes file"
                                           >
@@ -531,14 +518,14 @@ export default function DashboardPage() {
                                           
                                           <button
                                             onClick={() => router.push(`/dashboard/ai-tools/workspace?tab=flashcards&subjectId=${subject.id}&unitId=${unit.id}&topic=${encodeURIComponent(unit.name)}`)}
-                                            className="px-3 h-8.5 bg-slate-50 hover:bg-violet-50 hover:text-violet-650 text-slate-700 font-bold rounded-lg text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
+                                            className="px-3 h-8.5 bg-slate-50 hover:bg-violet-50 hover:text-violet-600 text-slate-700 font-bold rounded-lg text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
                                           >
                                             <Star size={12} /> Flashcards
                                           </button>
 
                                           <button
                                             onClick={() => router.push(`/dashboard/ai-tools/workspace?tab=quiz&subjectId=${subject.id}&unitId=${unit.id}&topic=${encodeURIComponent(unit.name)}`)}
-                                            className="px-3 h-8.5 bg-slate-50 hover:bg-emerald-50 hover:text-emerald-650 text-slate-700 font-bold rounded-lg text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
+                                            className="px-3 h-8.5 bg-slate-50 hover:bg-emerald-50 hover:text-emerald-600 text-slate-700 font-bold rounded-lg text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
                                           >
                                             <HelpCircle size={12} /> MCQ Quiz
                                           </button>
@@ -634,9 +621,9 @@ export default function DashboardPage() {
                           </button>
                           <button 
                             onClick={() => {
-                              if (user) toggleBookmark(user.uid, note.id, note);
+                              if (user) toggleBookmark(user.uid, note.id, { ...note });
                             }}
-                            className="w-10 h-10 border border-[#E2E8F0] rounded-lg flex items-center justify-center text-[#64748B] hover:bg-indigo-50 hover:text-indigo-650 transition-all cursor-pointer"
+                            className="w-10 h-10 border border-[#E2E8F0] rounded-lg flex items-center justify-center text-[#64748B] hover:bg-indigo-50 hover:text-indigo-600 transition-all cursor-pointer"
                           >
                             <Bookmark size={16} />
                           </button>
@@ -671,7 +658,7 @@ export default function DashboardPage() {
                           </div>
                           <div>
                             <h4 className="font-bold text-[#1E293B] text-xs leading-tight">{note.title}</h4>
-                            <div className="flex items-center gap-2 mt-1.5 text-[9px] font-bold text-slate-450 uppercase">
+                            <div className="flex items-center gap-2 mt-1.5 text-[9px] font-bold text-slate-400 uppercase">
                               <span>{note.subject}</span>
                               <span className="w-1 h-1 bg-[#CBD5E1] rounded-full" />
                               <span>{note.createdAt ? formatDistanceToNow(new Date(note.createdAt.seconds * 1000)) + ' ago' : 'Just now'}</span>
@@ -695,7 +682,7 @@ export default function DashboardPage() {
                   ) : (
                     <div className="text-center py-10 bg-slate-50/50 border-2 border-dashed border-slate-200 rounded-2xl">
                       <FileText className="mx-auto text-slate-300 mb-2" size={28} />
-                      <p className="text-xs font-bold text-slate-450 uppercase">No notes found for this query.</p>
+                      <p className="text-xs font-bold text-slate-400 uppercase">No notes found for this query.</p>
                     </div>
                   )}
                 </div>

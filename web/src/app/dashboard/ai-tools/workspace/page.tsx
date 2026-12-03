@@ -8,6 +8,7 @@ import { db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { updateUnitProgress, getCachedUserProfile } from '@/lib/curriculumData';
 import { generateAI } from '@/lib/aiClient';
+import { useMounted } from '@/hooks/useMounted';
 import { 
   FileText, 
   Sparkles, 
@@ -24,13 +25,9 @@ import {
   HelpCircle,
   X,
   RefreshCw,
-  Bookmark,
-  RotateCw,
   CheckCircle,
-  PlusCircle,
   Info,
-  Send,
-  MessageSquare
+  Send
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -39,6 +36,20 @@ interface Question {
   choices: string[];
   correctIndex: number;
   rationale: string;
+}
+
+interface NoteInfo {
+  title?: string;
+  subject?: string;
+  branch?: string;
+  semester?: string;
+  description?: string;
+}
+
+interface WorkspaceChatMsg {
+  id: string;
+  role: string;
+  text: string;
 }
 
 function WorkspaceContent() {
@@ -52,11 +63,11 @@ function WorkspaceContent() {
   const { user } = useAuth();
 
   // Core App States
-  const [mounted, setMounted] = useState(false);
+  const mounted = useMounted();
   const [activeTab, setActiveTab] = useState<string>(initialTab);
   const [loadingNote, setLoadingNote] = useState(false);
   const [rawText, setRawText] = useState('');
-  const [noteInfo, setNoteInfo] = useState<any>(null);
+  const [noteInfo, setNoteInfo] = useState<NoteInfo | null>(null);
 
   // Tab 1: Summarizer States
   const [generatingSummary, setGeneratingSummary] = useState(false);
@@ -84,13 +95,9 @@ function WorkspaceContent() {
 
   // Tab 4: AI Tutor Chat States
   const [chatInput, setChatInput] = useState('');
-  const [chatMessages, setChatMessages] = useState<any[]>([]);
+  const [chatMessages, setChatMessages] = useState<WorkspaceChatMsg[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
   const chatScrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   // Fetch Source Note details
   useEffect(() => {
@@ -127,33 +134,6 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
     loadSourceData();
   }, [noteId, queryTopic, mounted]);
 
-  // Sync activeTab from URL search parameters on load
-  useEffect(() => {
-    if (initialTab) {
-      setActiveTab(initialTab);
-    }
-  }, [initialTab]);
-
-  // Initialize Grounded AI Tutor initial greeting when note info or raw text loads
-  useEffect(() => {
-    if (!rawText.trim()) return;
-    
-    setChatMessages([
-      {
-        id: 'welcome',
-        role: 'model',
-        text: `Hello! I am your **AI Study Tutor** 🧠.
-        
-I have fully ingested your study material. I am ready to explain concepts, guide you through formulas, or quiz you in real-time, grounded strictly in this text.
-
-**Quick Revision Queries:**
-* "What is the most important concept here?"
-* "Give me a practice example on this note content."
-* "Create a simple real-world analogy to explain this."`
-      }
-    ]);
-  }, [rawText]);
-
   // Auto-scroll chat scroller
   useEffect(() => {
     if (chatScrollRef.current) {
@@ -184,14 +164,14 @@ I have fully ingested your study material. I am ready to explain concepts, guide
         type: 'summary',
         text: promptText
       });
-      setSummary(result);
+      setSummary(String(result));
       if (user && subjectId && unitId) {
         const { branch, semester } = getCachedUserProfile(user.uid);
         updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'notes');
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error generating summary:", error);
-      setSummary(error.message || "Failed to generate summary. Please try again.");
+      setSummary(error instanceof Error ? error.message : "Failed to generate summary. Please try again.");
     } finally {
       setGeneratingSummary(false);
     }
@@ -227,9 +207,9 @@ I have fully ingested your study material. I am ready to explain concepts, guide
       } else {
         throw new Error("Invalid format returned by AI.");
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error generating flashcards:", error);
-      alert(error.message || "Failed to generate flashcards. Please try again.");
+      alert(error instanceof Error ? error.message : "Failed to generate flashcards. Please try again.");
     } finally {
       setGeneratingCards(false);
     }
@@ -302,9 +282,9 @@ I have fully ingested your study material. I am ready to explain concepts, guide
       } else {
         throw new Error("Invalid format returned by AI.");
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error generating quiz:", error);
-      alert(error.message || "Failed to generate quiz questions. Please try again.");
+      alert(error instanceof Error ? error.message : "Failed to generate quiz questions. Please try again.");
     } finally {
       setGeneratingQuiz(false);
     }
@@ -354,11 +334,9 @@ I have fully ingested your study material. I am ready to explain concepts, guide
   // ==========================================
   // TAB 4: GROUNDED AI TUTOR CHAT
   // ==========================================
-  const handleSendChatMessage = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!chatInput.trim() || !rawText.trim() || chatLoading) return;
+  const sendWorkspaceChat = async (userMsg: string) => {
+    if (!userMsg.trim() || !rawText.trim() || chatLoading) return;
 
-    const userMsg = chatInput.trim();
     setChatInput('');
     setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'user', text: userMsg }]);
     setChatLoading(true);
@@ -374,28 +352,30 @@ I have fully ingested your study material. I am ready to explain concepts, guide
       const result = await generateAI({
         type: 'chat',
         systemInstruction,
-        history: chatMessages.slice(1),
+        history: chatMessages,
         message: userMsg
       });
-      setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: result }]);
-    } catch (err: any) {
+      setChatMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: String(result) }]);
+    } catch (err: unknown) {
       console.error("AI Tutor query failed:", err);
+      const message = err instanceof Error ? err.message : "Sorry, I had trouble contacting my grounding services. Please try again.";
       setChatMessages(prev => [...prev, { 
         id: Date.now().toString(), 
         role: 'model', 
-        text: err.message || "Sorry, I had trouble contacting my grounding services. Please try again." 
+        text: message
       }]);
     } finally {
       setChatLoading(false);
     }
   };
 
+  const handleSendChatMessage = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    await sendWorkspaceChat(chatInput.trim());
+  };
+
   const triggerQuickPrompt = (text: string) => {
-    setChatInput(text);
-    setTimeout(() => {
-      const btn = document.getElementById('chat-send-btn');
-      if (btn) btn.click();
-    }, 100);
+    void sendWorkspaceChat(text);
   };
 
   if (!mounted) return null;
@@ -661,13 +641,13 @@ I have fully ingested your study material. I am ready to explain concepts, guide
                           initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                           className="flex-1 flex flex-col items-center justify-center text-center p-8 max-w-md mx-auto gap-4"
                         >
-                          <div className="w-16 h-16 bg-slate-100 border border-slate-200 rounded-3xl flex items-center justify-center text-slate-350 mx-auto">
+                          <div className="w-16 h-16 bg-slate-100 border border-slate-200 rounded-3xl flex items-center justify-center text-slate-300 mx-auto">
                             <FileText size={32} />
                           </div>
                           <div>
                             <h3 className="text-base font-bold text-slate-800">No Summary Compiled Yet</h3>
                             <p className="text-xs text-slate-400 font-medium mt-1">
-                              Modify your source study text on the left, select a target style, and click "Generate AI Summary"!
+                              Modify your source study text on the left, select a target style, and click &quot;Generate AI Summary&quot;!
                             </p>
                           </div>
                         </motion.div>
@@ -793,7 +773,7 @@ I have fully ingested your study material. I am ready to explain concepts, guide
                         {masteredIds.length + reviewIds.length === flashcards.length && (
                           <motion.div
                             initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1 }}
-                            className="p-4 bg-indigo-50 border border-indigo-150 text-indigo-700 rounded-2xl text-center text-[11px] font-bold leading-relaxed flex flex-col gap-2 shadow-sm"
+                            className="p-4 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-2xl text-center text-[11px] font-bold leading-relaxed flex flex-col gap-2 shadow-sm"
                           >
                             🎉 Perfect! You reviewed all flashcards in this deck!
                             <button
@@ -815,7 +795,7 @@ I have fully ingested your study material. I am ready to explain concepts, guide
                           <Layers size={28} />
                         </div>
                         <div className="space-y-2">
-                          <h2 className="text-xl font-bold text-slate-850">AI Flashcard Deck Creator</h2>
+                          <h2 className="text-xl font-bold text-slate-800">AI Flashcard Deck Creator</h2>
                           <p className="text-xs text-slate-500 font-medium leading-relaxed max-w-sm mx-auto">
                             Generate a deck of double-sided active recall cards grounded dynamically in this note context.
                           </p>
@@ -881,7 +861,7 @@ I have fully ingested your study material. I am ready to explain concepts, guide
                               const isSelected = selectedQuizAns === idx;
                               const isCorrect = idx === questions[currentQuizIdx].correctIndex;
                               
-                              let btnClass = 'border-slate-200 hover:border-slate-350 bg-white hover:bg-slate-50';
+                              let btnClass = 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50';
                               let badge = null;
 
                               if (isQuizAnsCheck) {
@@ -890,9 +870,9 @@ I have fully ingested your study material. I am ready to explain concepts, guide
                                   badge = <Check size={14} className="text-green-600" />;
                                 } else if (isSelected) {
                                   btnClass = 'border-red-300 bg-red-50/50 text-red-700 font-bold';
-                                  badge = <X size={14} className="text-red-650" />;
+                                  badge = <X size={14} className="text-red-600" />;
                                 } else {
-                                  btnClass = 'border-slate-100 bg-slate-50/55 opacity-60';
+                                  btnClass = 'border-slate-100 bg-slate-50/50 opacity-60';
                                 }
                               } else if (isSelected) {
                                 btnClass = 'border-indigo-500 bg-indigo-50/50 text-indigo-700 ring-2 ring-indigo-500/20';
@@ -917,7 +897,7 @@ I have fully ingested your study material. I am ready to explain concepts, guide
                             {isQuizAnsCheck && (
                               <motion.div
                                 initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}
-                                className="p-4 bg-slate-50 rounded-xl border border-slate-100 flex gap-3 text-[11px] font-semibold text-slate-650 leading-relaxed"
+                                className="p-4 bg-slate-50 rounded-xl border border-slate-100 flex gap-3 text-[11px] font-semibold text-slate-600 leading-relaxed"
                               >
                                 <Info size={16} className="text-indigo-500 shrink-0 mt-0.5" />
                                 <div>
@@ -940,7 +920,7 @@ I have fully ingested your study material. I am ready to explain concepts, guide
                             ) : (
                               <button
                                 onClick={handleNextQuizQuestion}
-                                className="h-11 px-5 bg-indigo-600 hover:bg-indigo-750 text-white font-bold rounded-xl text-xs flex items-center gap-1 transition-all cursor-pointer shadow-sm"
+                                className="h-11 px-5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs flex items-center gap-1 transition-all cursor-pointer shadow-sm"
                               >
                                 {currentQuizIdx < questions.length - 1 ? 'Next Question' : 'Finish Quiz'} <ChevronRight size={12} />
                               </button>
@@ -1000,7 +980,7 @@ I have fully ingested your study material. I am ready to explain concepts, guide
                                 <div className="flex justify-between items-center border-b border-slate-50 pb-2">
                                   <span className="text-[9px] font-black text-slate-400 uppercase">Question {idx + 1}</span>
                                   <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
-                                    isCorrect ? 'bg-green-50 text-green-600 border border-green-150' : 'bg-rose-50 text-rose-600 border border-rose-150'
+                                    isCorrect ? 'bg-green-50 text-green-600 border border-green-200' : 'bg-rose-50 text-rose-600 border border-rose-200'
                                   }`}>
                                     {isCorrect ? 'Correct' : 'Incorrect'}
                                   </span>
@@ -1028,7 +1008,7 @@ I have fully ingested your study material. I am ready to explain concepts, guide
                           <HelpCircle size={28} />
                         </div>
                         <div className="space-y-2">
-                          <h2 className="text-xl font-bold text-slate-850">Exam Practice Quiz</h2>
+                          <h2 className="text-xl font-bold text-slate-800">Exam Practice Quiz</h2>
                           <p className="text-xs text-slate-500 font-medium leading-relaxed max-w-sm mx-auto">
                             Generate multiple choice exam modules to test your recall on note facts dynamically.
                           </p>
@@ -1060,6 +1040,21 @@ I have fully ingested your study material. I am ready to explain concepts, guide
                       ref={chatScrollRef}
                       className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4"
                     >
+                      {rawText.trim() && (
+                        <motion.div
+                          initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1 }}
+                          className="flex gap-3"
+                        >
+                          <div className="w-8 h-8 rounded-lg overflow-hidden shrink-0 mt-1 bg-indigo-50 border border-indigo-100 flex items-center justify-center font-bold text-xs text-indigo-600">
+                            Tutor
+                          </div>
+                          <div className="flex flex-col items-start max-w-[85%] md:max-w-[70%]">
+                            <div className="p-4 rounded-2xl text-xs font-semibold leading-relaxed shadow-sm whitespace-pre-line bg-slate-50 text-slate-700 border border-slate-100 rounded-tl-none">
+                              {`Hello! I am your **AI Study Tutor** 🧠.\n\nI have fully ingested your study material. I am ready to explain concepts, guide you through formulas, or quiz you in real-time, grounded strictly in this text.\n\n**Quick Revision Queries:**\n* "What is the most important concept here?"\n* "Give me a practice example on this note content."\n* "Create a simple real-world analogy to explain this."`}
+                            </div>
+                          </div>
+                        </motion.div>
+                      )}
                       {chatMessages.map((msg) => {
                         const isMe = msg.role === 'user';
                         return (
@@ -1068,7 +1063,7 @@ I have fully ingested your study material. I am ready to explain concepts, guide
                             key={msg.id}
                             className={`flex gap-3 ${isMe ? 'flex-row-reverse' : ''}`}
                           >
-                            <div className="w-8 h-8 rounded-lg overflow-hidden shrink-0 mt-1 bg-indigo-50 border border-indigo-100 flex items-center justify-center font-bold text-xs text-indigo-650">
+                            <div className="w-8 h-8 rounded-lg overflow-hidden shrink-0 mt-1 bg-indigo-50 border border-indigo-100 flex items-center justify-center font-bold text-xs text-indigo-600">
                               {isMe ? 'Me' : 'Tutor'}
                             </div>
                             <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-[85%] md:max-w-[70%]`}>
@@ -1126,7 +1121,7 @@ I have fully ingested your study material. I am ready to explain concepts, guide
                         value={chatInput}
                         onChange={(e) => setChatInput(e.target.value)}
                         placeholder="Ask your study tutor anything grounded in this note..."
-                        className="flex-1 px-4 h-12 bg-slate-50 border border-slate-150 rounded-xl outline-none focus:border-indigo-500 transition-all font-semibold text-xs text-slate-700"
+                        className="flex-1 px-4 h-12 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 transition-all font-semibold text-xs text-slate-700"
                       />
                       <button
                         id="chat-send-btn"
@@ -1150,7 +1145,7 @@ I have fully ingested your study material. I am ready to explain concepts, guide
                       <div className="flex items-center gap-2 text-slate-700 font-bold text-xs">
                         <FileText size={16} className="text-slate-400" /> Syllabus Context
                       </div>
-                      <p className="text-[10px] text-slate-400 font-medium leading-relaxed truncate-5-lines">
+                      <p className="text-[10px] text-slate-400 font-medium leading-relaxed line-clamp-5">
                         {rawText}
                       </p>
                     </div>

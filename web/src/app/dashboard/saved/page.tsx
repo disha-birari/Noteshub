@@ -1,23 +1,35 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { Bookmark, FileText, ExternalLink, Trash2, Loader2 } from 'lucide-react';
+import { Bookmark, ExternalLink, Trash2, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { toggleBookmark } from '@/lib/engagement';
+import { useMounted } from '@/hooks/useMounted';
+
+interface SavedNoteItem {
+  id: string;
+  title?: string;
+  subject?: string;
+  url?: string;
+}
 
 export default function SavedNotesPage() {
   const { user, loading } = useAuth();
-  const [savedNotes, setSavedNotes] = useState<any[]>([]);
+  const router = useRouter();
+  const [savedNotes, setSavedNotes] = useState<SavedNoteItem[]>([]);
   const [loadingData, setLoadingData] = useState(true);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useMounted();
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
+    if (mounted && !loading && !user) {
+      router.push('/auth');
+    }
+  }, [mounted, loading, user, router]);
 
   useEffect(() => {
     if (!user || !mounted) return;
@@ -25,7 +37,7 @@ export default function SavedNotesPage() {
     const unsubscribe = onSnapshot(
       collection(db, 'users', user.uid, 'bookmarks'),
       (snapshot) => {
-        const notes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+        const notes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<SavedNoteItem, 'id'>) }));
         setSavedNotes(notes);
         setLoadingData(false);
       }

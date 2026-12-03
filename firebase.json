@@ -5,9 +5,7 @@
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
-  "storage": {
-    "rules": "web/storage.rules"
-  },
+
   "hosting": {
     "site": "dishas-project",
     "public": "web/out",

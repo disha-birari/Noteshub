@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Send, Sparkles, User, Bot, Loader2, BookOpen, Trash2 } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Send, Sparkles, User, Bot, Loader2, Trash2 } from 'lucide-react';
 import Sidebar from '@/components/Sidebar';
 import { useAuth } from '@/hooks/useAuth';
 import { generateAI } from '@/lib/aiClient';
@@ -35,9 +35,10 @@ export default function AIPage() {
         message: input,
         history: messages.map(m => ({ role: m.role, text: m.parts }))
       });
-      setMessages(prev => [...prev, { role: 'model', parts: result }]);
-    } catch (error: any) {
-      setMessages(prev => [...prev, { role: 'model', parts: "I'm sorry, I encountered an error. Please make sure your Gemini API key is configured correctly." }]);
+      setMessages(prev => [...prev, { role: 'model', parts: String(result) }]);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Unable to reach AI provider.";
+      setMessages(prev => [...prev, { role: 'model', parts: `I'm sorry, I encountered an error: ${message}` }]);
     } finally {
       setLoading(false);
     }
@@ -82,7 +83,7 @@ export default function AIPage() {
               <div>
                 <h2 className="text-2xl font-bold text-[#1E293B]">Hello {user?.displayName?.split(' ')[0] || 'Student'}!</h2>
                 <p className="text-[#64748B] mt-2 font-medium">
-                  I'm your AI tutor. I can help you summarize notes, explain complex topics, or help you prepare for exams.
+                  I&apos;m your AI tutor. I can help you summarize notes, explain complex topics, or help you prepare for exams.
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-3 w-full">
@@ -96,7 +97,7 @@ export default function AIPage() {
                     onClick={() => setInput(prompt)}
                     className="p-4 bg-white border border-[#E2E8F0] rounded-2xl text-sm font-semibold text-[#1E293B] hover:border-indigo-400 hover:shadow-md transition-all text-left"
                   >
-                    "{prompt}"
+                    &quot;{prompt}&quot;
                   </button>
                 ))}
               </div>
