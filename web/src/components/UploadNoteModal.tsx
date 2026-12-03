@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { uploadFile } from '@/lib/storage';
 import { Button } from './ui/button';
+import UniversitySelect from './UniversitySelect';
+import { verifyRealUniversity } from '@/lib/universities';
 import { computePDFVisualHash, extractTextFromPDF } from '@/lib/pdfParser';
 import { extractTextFromImage } from '@/lib/tesseractParser';
 import { useMounted } from '@/hooks/useMounted';
@@ -41,7 +43,7 @@ interface UploadNoteModalProps {
   isOpen: boolean;
   onClose: () => void;
   user: { uid: string } | null;
-  userData: { branch?: string; semester?: string } | null;
+  userData: { branch?: string; semester?: string; university?: string } | null;
   onUploadSuccess: () => void;
 }
 
@@ -88,6 +90,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
 
   const defaultBranch = userData?.branch?.toLowerCase() || 'cse';
   const defaultSemester = userData?.semester?.toString() || '1';
+  const defaultUniversity = userData?.university || '';
 
   const subjectSuggestions = useMemo(() => {
     const set = new Set<string>();
@@ -155,7 +158,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
         id: `${Date.now()}-${i}-${file.name}`,
         file,
         contentHash: hash,
-        university: '',
+        university: defaultUniversity,
         course: defaultBranch,
         semester: defaultSemester,
         subject: '',
@@ -208,7 +211,10 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
     const batchTextHashes = new Set<string>();
     const batchVisualHashes: string[] = [];
     const batchTexts: string[] = [];
-    const preparedMeta = new Map<string, { description: string; textHash?: string; visualHash?: string }>();
+    const preparedMeta = new Map<
+      string,
+      { description: string; textHash?: string; visualHash?: string; university?: string }
+    >();
     let hasValidationError = false;
 
     for (const item of items) {
@@ -224,6 +230,15 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
           university: item.university,
           category: item.category,
         });
+
+        let verifiedUniversity = validated.university;
+        if (verifiedUniversity) {
+          const univCheck = await verifyRealUniversity(verifiedUniversity);
+          if (!univCheck.valid) {
+            throw new Error(univCheck.message || 'Please select a valid existing university.');
+          }
+          verifiedUniversity = univCheck.canonicalName || verifiedUniversity;
+        }
 
         let finalDesc = item.description;
         const isPdf = validated.mimeType === 'application/pdf' || validated.fileExt === 'pdf';
@@ -287,8 +302,18 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
           throw new Error(dupCheck.reason || 'Duplicate note or duplicate PDF content already exists.');
         }
 
-        preparedMeta.set(item.id, { description: finalDesc, textHash, visualHash });
-        updateItem(item.id, { description: finalDesc, textHash, visualHash });
+        preparedMeta.set(item.id, {
+          description: finalDesc,
+          textHash,
+          visualHash,
+          university: verifiedUniversity,
+        });
+        updateItem(item.id, {
+          description: finalDesc,
+          textHash,
+          visualHash,
+          ...(verifiedUniversity ? { university: verifiedUniversity } : {}),
+        });
       } catch (err: unknown) {
         hasValidationError = true;
         updateItem(item.id, {
@@ -319,7 +344,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
           branch: item.course,
           semester: item.semester,
           year,
-          university: item.university || undefined,
+          university: meta?.university ?? (item.university || undefined),
           category: item.category,
           description: finalDesc || undefined,
           textHash: meta?.textHash ?? item.textHash,
@@ -555,14 +580,12 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="space-y-1">
                           <label className="text-xs font-black text-slate-600 uppercase tracking-wider block">
-                            University
+                            University (Verified Existing)
                           </label>
-                          <input
-                            type="text"
+                          <UniversitySelect
                             value={item.university}
-                            onChange={(e) => updateItem(item.id, { university: e.target.value })}
-                            placeholder="e.g. SPPU, Mumbai University"
-                            className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                            onChange={(val) => updateItem(item.id, { university: val })}
+                            placeholder="Search real university (e.g. SPPU, IIT Bombay)..."
                           />
                         </div>
 

@@ -90,10 +90,11 @@ service cloud.firestore {
 
     // Validate user profile schema
     function isValidUser(data) {
-      return hasOnlyAllowedFields(data, ['branch', 'semester', 'year', 'onboardingCompleted', 'updatedAt']) &&
+      return hasOnlyAllowedFields(data, ['branch', 'semester', 'year', 'university', 'onboardingCompleted', 'updatedAt']) &&
              data.branch is string && data.branch.size() > 0 && data.branch.size() <= 20 &&
              data.semester is string && data.semester.size() > 0 && data.semester.size() <= 10 &&
              data.year is string && data.year.size() > 0 && data.year.size() <= 10 &&
+             (!('university' in data) || (data.university is string && data.university.size() <= 150)) &&
              data.onboardingCompleted is bool &&
              data.updatedAt is string && data.updatedAt.size() <= 50;
     }
