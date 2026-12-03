@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Upload, FileText, Check, AlertCircle, Loader2, Sparkles } from 'lucide-react';
 import { uploadFile } from '@/lib/storage';
@@ -30,8 +30,10 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState('');
-  const [branch, setBranch] = useState(userData?.branch || 'cse');
-  const [semester, setSemester] = useState(userData?.semester || '1');
+  const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
+  const [selectedSemester, setSelectedSemester] = useState<string | null>(null);
+  const branch = selectedBranch ?? (userData?.branch?.toLowerCase() || 'cse');
+  const semester = selectedSemester ?? (userData?.semester?.toString() || '1');
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
   const [extracting, setExtracting] = useState(false);
@@ -39,11 +41,6 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
   const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
   const mounted = useMounted();
-
-  useEffect(() => {
-    if (userData?.branch) setBranch(userData.branch.toLowerCase());
-    if (userData?.semester) setSemester(userData.semester.toString());
-  }, [userData?.branch, userData?.semester]);
 
   if (!mounted) return null;
 
@@ -191,7 +188,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
                     <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">Branch</label>
                     <select
                       value={branch}
-                      onChange={(e) => setBranch(e.target.value)}
+                      onChange={(e) => setSelectedBranch(e.target.value)}
                       className="w-full px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-indigo-500 transition-all font-semibold text-xs"
                     >
                       {BRANCH_CHOICES.map((b) => (
@@ -203,7 +200,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
                     <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">Semester</label>
                     <select
                       value={semester}
-                      onChange={(e) => setSemester(e.target.value)}
+                      onChange={(e) => setSelectedSemester(e.target.value)}
                       className="w-full px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-indigo-500 transition-all font-semibold text-xs"
                     >
                       {['1', '2', '3', '4', '5', '6', '7', '8'].map((s) => (
