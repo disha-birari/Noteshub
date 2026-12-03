@@ -146,6 +146,32 @@ ${text}`,
     };
   }
 
+  if (type === 'mock-exam') {
+    if (!text?.trim()) throw new Error('Extracted PDF or study notes text is required for mock exam generation.');
+    return {
+      prompt: `You are an academic university mock exam generator. Given the following extracted PDF notes or question bank, create a structured 8-question Mock Exam strictly based on the questions and topics inside the provided material.
+If the extracted text contains exam questions or question-bank prompts, base the mock exam directly on those asked questions. Each question must have 4 options, correctIndex (0 to 3), marks (2 or 5), topic tag, and a concise model rationale.
+
+Return ONLY a JSON array of objects with the exact schema:
+[
+  {
+    "question": "Exam question text?",
+    "choices": ["Option A", "Option B", "Option C", "Option D"],
+    "correctIndex": 0,
+    "marks": 2,
+    "topic": "Topic or Unit",
+    "rationale": "Step-by-step explanation of the correct answer."
+  }
+]
+
+Extracted PDF / Study Material:
+${text}`,
+      systemPrompt: 'You are a strict university mock exam designer.',
+      jsonMode: true,
+      expectArray: true,
+    };
+  }
+
   if (type === 'blueprint') {
     if (!syllabusText?.trim() || !pyqText?.trim()) {
       throw new Error('Both syllabus text and previous year questions are required for blueprint analysis.');

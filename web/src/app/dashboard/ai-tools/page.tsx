@@ -4,8 +4,10 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'next/navigation';
 import { db } from '@/lib/firebase';
-import { collection, onSnapshot, query } from 'firebase/firestore';
+import { collection, doc, getDoc, onSnapshot, query } from 'firebase/firestore';
 import Sidebar from '@/components/Sidebar';
+import PDFStudyStudio from '@/components/PDFStudyStudio';
+import UploadNoteModal from '@/components/UploadNoteModal';
 import { 
   Brain, 
   Sparkles, 
@@ -27,6 +29,7 @@ interface NoteItem {
   subject?: string;
   branch?: string;
   semester?: string;
+  description?: string;
 }
 
 export default function AIToolsPage() {
@@ -34,10 +37,12 @@ export default function AIToolsPage() {
   const router = useRouter();
 
   const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [userData, setUserData] = useState<{ branch?: string; semester?: string } | null>(null);
   const [loadingNotes, setLoadingNotes] = useState(true);
   const [selectedNoteId, setSelectedNoteId] = useState<string>('');
   const [customTopic, setCustomTopic] = useState('');
   const [useCustomText, setUseCustomText] = useState(false);
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const mounted = useMounted();
 
   useEffect(() => {
@@ -48,6 +53,18 @@ export default function AIToolsPage() {
 
   useEffect(() => {
     if (!user || !mounted) return;
+
+    const loadProfile = async () => {
+      try {
+        const snap = await getDoc(doc(db, 'users', user.uid));
+        if (snap.exists()) {
+          setUserData(snap.data() as { branch?: string; semester?: string });
+        }
+      } catch (err) {
+        console.error('Error loading user profile:', err);
+      }
+    };
+    void loadProfile();
 
     // Fetch all shared & uploaded notes so admin semester notes are available in AI Study Center
     const q = query(collection(db, 'notes'));
@@ -160,6 +177,14 @@ export default function AIToolsPage() {
             </div>
           </div>
         </header>
+
+        {/* Direct 3-Option PDF & Notes Study Studio (Quiz, Summarize, Mock Exam) */}
+        <div className="mb-10">
+          <PDFStudyStudio
+            notes={notes}
+            onOpenUploadWizard={() => setIsUploadModalOpen(true)}
+          />
+        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           
@@ -382,6 +407,14 @@ export default function AIToolsPage() {
 
         </div>
       </main>
+
+      <UploadNoteModal
+        isOpen={isUploadModalOpen}
+        onClose={() => setIsUploadModalOpen(false)}
+        user={user}
+        userData={userData}
+        onUploadSuccess={() => {}}
+      />
     </div>
   );
 }

@@ -1,14 +1,37 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Upload, FileText, Check, AlertCircle, Loader2, Sparkles } from 'lucide-react';
+import {
+  X,
+  Upload,
+  FileText,
+  Check,
+  AlertCircle,
+  Loader2,
+  Sparkles,
+  CheckCircle2,
+  ArrowRight,
+  ArrowLeft,
+  Trash2,
+} from 'lucide-react';
 import { uploadFile } from '@/lib/storage';
 import { Button } from './ui/button';
 import { extractTextFromPDF } from '@/lib/pdfParser';
 import { extractTextFromImage } from '@/lib/tesseractParser';
 import { useMounted } from '@/hooks/useMounted';
-import { getCurriculumSubjectSuggestions } from '@/lib/noteUtils';
+import {
+  ALLOWED_CATEGORIES,
+  buildNoteDuplicateKey,
+  checkDuplicateNote,
+  computeFileHash,
+  formatFileSize,
+  formatSubjectLabel,
+  getCurriculumSubjectSuggestions,
+  MAX_NOTE_SIZE_BYTES,
+  openSafeExternalUrl,
+  validateNoteUploadInput,
+} from '@/lib/noteUtils';
 
 interface UploadNoteModalProps {
   isOpen: boolean;
@@ -18,108 +41,266 @@ interface UploadNoteModalProps {
   onUploadSuccess: () => void;
 }
 
+interface WizardFileItem {
+  id: string;
+  file: File;
+  contentHash: string;
+  university: string;
+  course: string;
+  semester: string;
+  subject: string;
+  category: string;
+  title: string;
+  description: string;
+  extracting: boolean;
+  error?: string;
+  publishedUrl?: string;
+  publishedDocId?: string;
+}
+
 const BRANCH_CHOICES = [
   { id: 'all', label: 'All Branches (Common)' },
-  { id: 'cse', label: 'CSE / IT' },
+  { id: 'cse', label: 'Computer Science (CSE)' },
   { id: 'ee', label: 'Electrical (EE)' },
   { id: 'me', label: 'Mechanical (ME)' },
-  { id: 'civil', label: 'Civil' },
-  { id: 'chemical', label: 'Chemical' },
+  { id: 'civil', label: 'Civil Engineering' },
+  { id: 'chemical', label: 'Chemical Engineering' },
 ];
 
-const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user, userData, onUploadSuccess }) => {
-  const [file, setFile] = useState<File | null>(null);
-  const [title, setTitle] = useState('');
-  const [subject, setSubject] = useState('');
-  const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
-  const [selectedSemester, setSelectedSemester] = useState<string | null>(null);
-  const branch = selectedBranch ?? (userData?.branch?.toLowerCase() || 'cse');
-  const semester = selectedSemester ?? (userData?.semester?.toString() || '1');
-  const [description, setDescription] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [extracting, setExtracting] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
-  const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle');
-  const [errorMsg, setErrorMsg] = useState('');
+const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
+  isOpen,
+  onClose,
+  user,
+  userData,
+  onUploadSuccess,
+}) => {
   const mounted = useMounted();
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [items, setItems] = useState<WizardFileItem[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [globalError, setGlobalError] = useState('');
+
+  const defaultBranch = userData?.branch?.toLowerCase() || 'cse';
+  const defaultSemester = userData?.semester?.toString() || '1';
+
+  const subjectSuggestions = useMemo(() => {
+    const set = new Set<string>();
+    items.forEach((item) => {
+      getCurriculumSubjectSuggestions(item.course, item.semester).forEach((s) => set.add(s));
+    });
+    if (set.size === 0) {
+      getCurriculumSubjectSuggestions(defaultBranch, defaultSemester).forEach((s) => set.add(s));
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [items, defaultBranch, defaultSemester]);
 
   if (!mounted) return null;
 
-  const handleAIExtract = async () => {
-    if (!file) return;
+  const resetWizard = () => {
+    setStep(1);
+    setItems([]);
+    setGlobalError('');
+    setSubmitting(false);
+  };
 
-    setExtracting(true);
-    setStatus('idle');
-    try {
-      let extractedText = "";
+  const handleClose = () => {
+    if (submitting) return;
+    resetWizard();
+    onClose();
+  };
 
-      if (file.type === "application/pdf") {
-        extractedText = await extractTextFromPDF(file);
-      } else if (file.type.startsWith("image/")) {
-        extractedText = await extractTextFromImage(file);
-      } else {
-        throw new Error("Unsupported file format for browser-side text extraction. Please use a PDF or image file.");
+  const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files) return;
+    const files = Array.from(e.target.files);
+    e.target.value = '';
+    setGlobalError('');
+
+    const existingHashes = new Set(items.map((it) => it.contentHash));
+    const added: WizardFileItem[] = [];
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (file.size <= 0) {
+        setGlobalError(`"${file.name}" is empty (0 bytes) and was skipped.`);
+        continue;
+      }
+      if (file.size > MAX_NOTE_SIZE_BYTES) {
+        setGlobalError(`"${file.name}" exceeds the 25MB limit and was skipped.`);
+        continue;
       }
 
-      setDescription(extractedText);
-      setShowPreview(true);
-    } catch (error: unknown) {
-      console.error("AI OCR Ingestion failed:", error);
-      const message = error instanceof Error ? error.message : String(error);
-      alert("AI OCR extraction failed: " + message);
-    } finally {
-      setExtracting(false);
-    }
-  };
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      if (!['pdf', 'png', 'jpg', 'jpeg'].includes(ext)) {
+        setGlobalError(`"${file.name}" has an unsupported format. Use PDF, PNG, or JPG.`);
+        continue;
+      }
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      setFile(e.target.files[0]);
-      setShowPreview(false);
-      setDescription('');
+      const hash = await computeFileHash(file).catch(
+        () => `${file.name}:${file.size}:${file.lastModified}`
+      );
+      if (existingHashes.has(hash)) {
+        setGlobalError(`Duplicate file "${file.name}" is already in your upload list.`);
+        continue;
+      }
+      existingHashes.add(hash);
 
-      const nameWithoutExt = e.target.files[0].name.replace(/\.[^/.]+$/, "");
-      if (!title) setTitle(nameWithoutExt);
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!file || !title || !subject || !user) return;
-
-    setLoading(true);
-    setStatus('idle');
-    setErrorMsg('');
-
-    try {
-      const year = Math.ceil(Math.max(1, Number(semester) || 1) / 2).toString();
-      await uploadFile(file, {
-        title,
-        subject,
-        description,
-        branch: branch || 'all',
-        semester: semester || '1',
-        year,
-        userId: user.uid,
+      const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      added.push({
+        id: `${Date.now()}-${i}-${file.name}`,
+        file,
+        contentHash: hash,
+        university: '',
+        course: defaultBranch,
+        semester: defaultSemester,
+        subject: '',
+        category: 'Lecture notes',
+        title: cleanTitle,
+        description: '',
+        extracting: false,
       });
+    }
 
-      setStatus('success');
-      setTimeout(() => {
-        onUploadSuccess();
-        onClose();
-        setFile(null);
-        setTitle('');
-        setSubject('');
-        setDescription('');
-        setShowPreview(false);
-        setStatus('idle');
-      }, 1500);
-    } catch (error: unknown) {
-      console.error('Upload failed:', error);
-      setErrorMsg(error instanceof Error ? error.message : 'Failed to upload note. Check Supabase storage and Firestore rules.');
-      setStatus('error');
-    } finally {
-      setLoading(false);
+    setItems((prev) => [...prev, ...added]);
+  };
+
+  const updateItem = (id: string, patch: Partial<WizardFileItem>) => {
+    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+  };
+
+  const removeItem = (id: string) => {
+    setItems((prev) => prev.filter((it) => it.id !== id));
+  };
+
+  const handleExtractText = async (item: WizardFileItem) => {
+    updateItem(item.id, { extracting: true, error: undefined });
+    try {
+      let text = '';
+      if (item.file.type === 'application/pdf' || item.file.name.toLowerCase().endsWith('.pdf')) {
+        text = await extractTextFromPDF(item.file);
+      } else {
+        text = await extractTextFromImage(item.file);
+      }
+      updateItem(item.id, { description: text.slice(0, 50000), extracting: false });
+    } catch (err: unknown) {
+      updateItem(item.id, {
+        extracting: false,
+        error: err instanceof Error ? err.message : 'Text extraction failed.',
+      });
+    }
+  };
+
+  const handleVerifyAndPublish = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || items.length === 0 || submitting) return;
+
+    setGlobalError('');
+    setSubmitting(true);
+
+    // Phase 1: Verify all items' required Details & duplicate constraints before uploading anything
+    const batchKeys = new Set<string>();
+    const batchHashes = new Set<string>();
+    let hasValidationError = false;
+
+    for (const item of items) {
+      updateItem(item.id, { error: undefined });
+
+      try {
+        const validated = validateNoteUploadInput({
+          file: item.file,
+          title: item.title,
+          subject: item.subject,
+          branch: item.course,
+          semester: item.semester,
+          university: item.university,
+          category: item.category,
+        });
+
+        const dupKey = buildNoteDuplicateKey(
+          validated.branch,
+          validated.semester,
+          validated.subject,
+          validated.title
+        );
+        if (batchHashes.has(item.contentHash) || batchKeys.has(dupKey)) {
+          throw new Error('Duplicate note inside this upload batch.');
+        }
+        batchHashes.add(item.contentHash);
+        batchKeys.add(dupKey);
+
+        const dupCheck = await checkDuplicateNote({
+          branch: validated.branch,
+          semester: validated.semester,
+          subject: validated.subject,
+          title: validated.title,
+          contentHash: item.contentHash,
+          fileName: item.file.name,
+          fileSize: item.file.size,
+        });
+
+        if (dupCheck.isDuplicate) {
+          throw new Error(dupCheck.reason || 'Duplicate note already exists.');
+        }
+      } catch (err: unknown) {
+        hasValidationError = true;
+        updateItem(item.id, {
+          error: err instanceof Error ? err.message : 'Please verify all required fields.',
+        });
+      }
+    }
+
+    if (hasValidationError) {
+      setGlobalError('Please fix the highlighted details before publishing.');
+      setSubmitting(false);
+      return;
+    }
+
+    // Phase 2: All details verified — upload each file + extract text if empty
+    let allSucceeded = true;
+    for (const item of items) {
+      if (item.publishedDocId) continue;
+
+      try {
+        let finalDesc = item.description;
+        if (!finalDesc && (item.file.type === 'application/pdf' || item.file.name.toLowerCase().endsWith('.pdf'))) {
+          try {
+            finalDesc = (await extractTextFromPDF(item.file)).slice(0, 50000);
+          } catch {
+            // Non-blocking if PDF has scanned images only
+          }
+        }
+
+        const year = Math.ceil(Math.max(1, Number(item.semester) || 1) / 2).toString();
+        const res = await uploadFile(item.file, {
+          title: item.title,
+          subject: formatSubjectLabel(item.subject),
+          branch: item.course,
+          semester: item.semester,
+          year,
+          university: item.university || undefined,
+          category: item.category,
+          description: finalDesc || undefined,
+          userId: user.uid,
+        });
+
+        updateItem(item.id, {
+          publishedUrl: res.publicUrl,
+          publishedDocId: res.docId,
+          description: finalDesc,
+        });
+      } catch (err: unknown) {
+        allSucceeded = false;
+        updateItem(item.id, {
+          error: err instanceof Error ? err.message : 'Upload failed.',
+        });
+      }
+    }
+
+    setSubmitting(false);
+    if (allSucceeded) {
+      onUploadSuccess();
+      setStep(3);
+    } else {
+      setGlobalError('Some files failed to publish. Review the error messages below.');
     }
   };
 
@@ -131,206 +312,400 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={onClose}
+            onClick={handleClose}
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] cursor-pointer"
           />
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            initial={{ opacity: 0, scale: 0.96, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 20 }}
-            className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-lg bg-white rounded-3xl shadow-2xl z-[101] overflow-hidden max-h-[90vh] overflow-y-auto"
+            exit={{ opacity: 0, scale: 0.96, y: 16 }}
+            className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[95%] max-w-2xl bg-white rounded-3xl shadow-2xl z-[101] overflow-hidden max-h-[90vh] flex flex-col"
           >
-            <div className="p-8">
-              <div className="flex justify-between items-center mb-6 border-b border-slate-50 pb-4">
+            {/* Modal Header & 3-Step Indicator */}
+            <div className="px-6 py-5 border-b border-slate-100 bg-slate-50/60 shrink-0">
+              <div className="flex justify-between items-center mb-4">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center border border-indigo-100">
                     <Upload size={20} />
                   </div>
                   <div>
-                    <h2 className="text-xl font-bold text-slate-900">Upload New Note</h2>
-                    <p className="text-xs text-slate-500 font-medium">Available across devices via Cloud Storage</p>
+                    <h2 className="text-lg font-black text-slate-900">Upload Study Notes</h2>
+                    <p className="text-xs text-slate-500 font-semibold">
+                      Step {step} of 3 · {step === 1 ? 'Upload' : step === 2 ? 'Details' : 'Done'}
+                    </p>
                   </div>
                 </div>
                 <button
-                  onClick={onClose}
-                  className="w-10 h-10 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-900 transition-colors cursor-pointer"
+                  type="button"
+                  onClick={handleClose}
+                  className="w-9 h-9 rounded-full hover:bg-slate-200/70 flex items-center justify-center text-slate-400 hover:text-slate-900 transition-colors cursor-pointer"
                 >
-                  <X size={20} />
+                  <X size={18} />
                 </button>
               </div>
 
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="space-y-2">
-                  <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">Note Title</label>
-                  <input
-                    required
-                    type="text"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Data Structures - Unit 1"
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-indigo-500 transition-all font-semibold text-xs"
-                  />
-                </div>
+              {/* Progress Stepper */}
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { num: 1, label: 'Upload' },
+                  { num: 2, label: 'Details' },
+                  { num: 3, label: 'Done' },
+                ].map((s) => (
+                  <div key={s.num} className="space-y-1.5">
+                    <div
+                      className={`h-1.5 rounded-full transition-all ${
+                        step >= s.num ? 'bg-indigo-600' : 'bg-slate-200'
+                      }`}
+                    />
+                    <span
+                      className={`text-[10px] font-black uppercase tracking-wider block ${
+                        step === s.num
+                          ? 'text-indigo-600'
+                          : step > s.num
+                          ? 'text-emerald-600'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      Step {s.num} of 3 · {s.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
 
-                <div className="space-y-2">
-                  <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">Subject</label>
-                  <input
-                    required
-                    type="text"
-                    list="upload-subject-suggestions"
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                    placeholder="e.g. Computer Graphics"
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-indigo-500 transition-all font-semibold text-xs"
-                  />
-                  <datalist id="upload-subject-suggestions">
-                    {getCurriculumSubjectSuggestions(branch, semester).map((subName) => (
+            {/* Wizard Body */}
+            <div className="p-6 overflow-y-auto flex-1 space-y-5">
+              {globalError && (
+                <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs font-semibold text-red-600 flex items-center gap-2">
+                  <AlertCircle size={16} className="shrink-0" />
+                  <span>{globalError}</span>
+                </div>
+              )}
+
+              {/* STEP 1 OF 3: UPLOAD */}
+              {step === 1 && (
+                <div className="space-y-5">
+                  <div className="relative border-2 border-dashed border-slate-200 hover:border-indigo-400 rounded-2xl p-8 bg-slate-50/70 transition-all flex flex-col items-center justify-center gap-3 cursor-pointer">
+                    <input
+                      type="file"
+                      multiple
+                      accept=".pdf,image/*"
+                      onChange={(e) => void handleFilesSelected(e)}
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                    />
+                    <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center">
+                      <Upload size={22} />
+                    </div>
+                    <div className="text-center">
+                      <p className="font-bold text-slate-800 text-sm">
+                        Click or drag PDF / image notes here
+                      </p>
+                      <p className="text-xs text-slate-400 font-medium mt-1">
+                        Supports PDF, PNG, JPG (up to 25MB per file) · Multiple files supported
+                      </p>
+                    </div>
+                  </div>
+
+                  {items.length > 0 && (
+                    <div className="space-y-2.5">
+                      <span className="text-xs font-black text-slate-500 uppercase tracking-wider block">
+                        Selected Documents ({items.length})
+                      </span>
+                      {items.map((item) => (
+                        <div
+                          key={item.id}
+                          className="p-3.5 rounded-2xl border border-slate-200 bg-white flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center shrink-0">
+                              <FileText size={18} />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-800 truncate">{item.file.name}</p>
+                              <p className="text-[11px] font-semibold text-slate-400">
+                                {formatFileSize(item.file.size)} ·{' '}
+                                <span className="text-emerald-600 font-bold">Saved locally</span>
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeItem(item.id)}
+                            className="p-2 text-slate-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="pt-2 flex justify-end">
+                    <Button
+                      type="button"
+                      disabled={items.length === 0}
+                      onClick={() => setStep(2)}
+                      className="h-12 px-6 bg-[#1E293B] hover:bg-black text-white rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer disabled:opacity-40"
+                    >
+                      Continue to Details
+                      <ArrowRight size={16} />
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 2 OF 3: DETAILS */}
+              {step === 2 && (
+                <form onSubmit={handleVerifyAndPublish} className="space-y-6">
+                  {items.map((item, idx) => (
+                    <div
+                      key={item.id}
+                      className={`p-5 rounded-2xl border space-y-4 ${
+                        item.error ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200 bg-slate-50/40'
+                      }`}
+                    >
+                      {/* File Header Card */}
+                      <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200/70">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 bg-white border border-slate-200 text-indigo-600 rounded-xl flex items-center justify-center shrink-0">
+                            <FileText size={18} />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-900 truncate">
+                              {item.file.name}
+                            </p>
+                            <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-500">
+                              <span>{formatFileSize(item.file.size)}</span>
+                              <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-[10px] font-black">
+                                Saved
+                              </span>
+                              <span className="text-slate-400">File {idx + 1}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={item.extracting}
+                          onClick={() => void handleExtractText(item)}
+                          className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-100 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-50"
+                        >
+                          {item.extracting ? (
+                            <Loader2 size={12} className="animate-spin" />
+                          ) : (
+                            <Sparkles size={12} />
+                          )}
+                          {item.description ? 'Extracted' : 'Extract Text'}
+                        </button>
+                      </div>
+
+                      {item.error && (
+                        <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-xs font-semibold text-rose-600 flex items-center gap-2">
+                          <AlertCircle size={14} className="shrink-0" />
+                          <span>{item.error}</span>
+                        </div>
+                      )}
+
+                      {/* University & Course */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-xs font-black text-slate-600 uppercase tracking-wider block">
+                            University
+                          </label>
+                          <input
+                            type="text"
+                            value={item.university}
+                            onChange={(e) => updateItem(item.id, { university: e.target.value })}
+                            placeholder="e.g. SPPU, Mumbai University"
+                            className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-xs font-black text-slate-600 uppercase tracking-wider block">
+                            Course*
+                          </label>
+                          <select
+                            required
+                            value={item.course}
+                            onChange={(e) => updateItem(item.id, { course: e.target.value })}
+                            className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                          >
+                            {BRANCH_CHOICES.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* Semester, Subject*, Category* */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-xs font-black text-slate-600 uppercase tracking-wider block">
+                            Semester*
+                          </label>
+                          <select
+                            required
+                            value={item.semester}
+                            onChange={(e) => updateItem(item.id, { semester: e.target.value })}
+                            className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                          >
+                            {['1', '2', '3', '4', '5', '6', '7', '8'].map((s) => (
+                              <option key={s} value={s}>
+                                Semester {s}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-xs font-black text-slate-600 uppercase tracking-wider block">
+                            Subject*
+                          </label>
+                          <input
+                            required
+                            type="text"
+                            list="wizard-subject-suggestions"
+                            value={item.subject}
+                            onChange={(e) => updateItem(item.id, { subject: e.target.value })}
+                            placeholder="e.g. Computer Graphics"
+                            className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-xs font-black text-slate-600 uppercase tracking-wider block">
+                            Category*
+                          </label>
+                          <select
+                            required
+                            value={item.category}
+                            onChange={(e) => updateItem(item.id, { category: e.target.value })}
+                            className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                          >
+                            {ALLOWED_CATEGORIES.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {cat}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* Title* */}
+                      <div className="space-y-1">
+                        <label className="text-xs font-black text-slate-600 uppercase tracking-wider block">
+                          Title*
+                        </label>
+                        <input
+                          required
+                          type="text"
+                          value={item.title}
+                          onChange={(e) => updateItem(item.id, { title: e.target.value })}
+                          placeholder="e.g. CGR ut1 notes from college"
+                          className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                        />
+                        <p className="text-[11px] text-slate-400 font-medium">
+                          Give your document a clear, descriptive title. We may refine it with AI later.
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+
+                  <datalist id="wizard-subject-suggestions">
+                    {subjectSuggestions.map((subName) => (
                       <option key={subName} value={subName} />
                     ))}
                   </datalist>
-                </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">Branch</label>
-                    <select
-                      value={branch}
-                      onChange={(e) => setSelectedBranch(e.target.value)}
-                      className="w-full px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-indigo-500 transition-all font-semibold text-xs"
+                  <div className="pt-2 flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => setStep(1)}
+                      className="h-12 px-5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
-                      {BRANCH_CHOICES.map((b) => (
-                        <option key={b.id} value={b.id}>{b.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">Semester</label>
-                    <select
-                      value={semester}
-                      onChange={(e) => setSelectedSemester(e.target.value)}
-                      className="w-full px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-indigo-500 transition-all font-semibold text-xs"
+                      <ArrowLeft size={16} /> Back
+                    </button>
+
+                    <Button
+                      type="submit"
+                      disabled={submitting || items.length === 0}
+                      className="h-12 px-6 bg-[#1E293B] hover:bg-black text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-lg cursor-pointer disabled:opacity-50"
                     >
-                      {['1', '2', '3', '4', '5', '6', '7', '8'].map((s) => (
-                        <option key={s} value={s}>Semester {s}</option>
-                      ))}
-                    </select>
+                      {submitting ? (
+                        <>
+                          <Loader2 className="animate-spin" size={16} /> Verifying &amp; Publishing...
+                        </>
+                      ) : (
+                        <>
+                          <Check size={16} /> Verify &amp; Publish ({items.length})
+                        </>
+                      )}
+                    </Button>
                   </div>
-                </div>
+                </form>
+              )}
 
-                <div className="space-y-2">
-                  <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">File (PDF or Image)</label>
-                  <div className={`relative border-2 border-dashed rounded-2xl p-6 transition-all flex flex-col items-center justify-center gap-3 cursor-pointer ${file ? 'border-green-500 bg-green-50/20' : 'border-slate-200 hover:border-indigo-400 bg-slate-50 hover:bg-slate-100/30'}`}>
-                    <input
-                      type="file"
-                      accept=".pdf,image/*"
-                      onChange={handleFileChange}
-                      className="absolute inset-0 opacity-0 cursor-pointer"
-                    />
-                    {file ? (
-                      <>
-                        <div className="w-11 h-11 bg-green-100 text-green-600 rounded-xl flex items-center justify-center border border-green-200 shadow-sm animate-bounce">
-                          <FileText size={22} />
-                        </div>
-                        <div className="text-center">
-                          <p className="font-bold text-green-700 truncate max-w-[200px] text-xs">{file.name}</p>
-                          <p className="text-[10px] text-green-600 font-bold uppercase mt-0.5">{(file.size / (1024 * 1024)).toFixed(2)} MB • Ready</p>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="w-11 h-11 bg-slate-200 text-slate-500 rounded-xl flex items-center justify-center">
-                          <Upload size={22} />
-                        </div>
-                        <div className="text-center">
-                          <p className="font-bold text-slate-700 text-xs">Click or drag to upload</p>
-                          <p className="text-[10px] text-slate-400 font-semibold uppercase mt-1">Supports PDF, PNG, JPG (up to 25MB)</p>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {file && (
-                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-4">
-                    <div className="flex justify-between items-center">
-                      <div>
-                        <span className="text-[9px] font-black text-indigo-500 uppercase tracking-widest block">AI Study Assistant</span>
-                        <h4 className="font-bold text-slate-800 text-xs mt-0.5">Content Ingestion</h4>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={extracting}
-                        onClick={handleAIExtract}
-                        className="px-3 h-9 bg-indigo-50 border border-indigo-100 hover:bg-indigo-100 text-indigo-600 font-bold rounded-xl text-[9px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-all disabled:opacity-50 shrink-0"
-                      >
-                        {extracting ? (
-                          <>
-                            <Loader2 className="animate-spin" size={12} /> Extractor Loading...
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles size={12} className="animate-pulse" /> AI OCR Ingest
-                          </>
-                        )}
-                      </button>
+              {/* STEP 3 OF 3: DONE */}
+              {step === 3 && (
+                <div className="space-y-6 py-2">
+                  <div className="text-center space-y-2">
+                    <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-3xl flex items-center justify-center mx-auto border border-emerald-100">
+                      <CheckCircle2 size={34} />
                     </div>
-
-                    {(showPreview || description) && (
-                      <motion.div
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        className="space-y-2"
-                      >
-                        <label className="text-[9px] font-black text-slate-500 uppercase tracking-wider block">
-                          📝 Ingested Note Content (AI Grounding Preview)
-                        </label>
-                        <textarea
-                          value={description}
-                          onChange={(e) => setDescription(e.target.value)}
-                          placeholder="AI Grounding study text compiled by OCR..."
-                          className="w-full h-32 p-3 bg-white border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-semibold text-xs text-slate-600 resize-none leading-relaxed shadow-inner"
-                        />
-                      </motion.div>
-                    )}
+                    <h3 className="text-xl font-black text-slate-900">Notes Verified &amp; Published!</h3>
+                    <p className="text-xs text-slate-500 font-medium">
+                      Your documents are now organized under their semester &amp; subject sections with views, likes, and downloads tracking enabled.
+                    </p>
                   </div>
-                )}
 
-                <div className="pt-2">
-                  <Button
-                    type="submit"
-                    disabled={loading || !file || !title || !subject}
-                    className={`w-full h-14 rounded-2xl font-bold flex items-center justify-center gap-2 text-white shadow-lg transition-all cursor-pointer ${status === 'success' ? 'bg-green-500 hover:bg-green-600 border border-green-600 shadow-green-100' : 'bg-slate-900 hover:bg-slate-800 shadow-slate-100'}`}
-                  >
-                    {loading ? (
-                      <>
-                        <Loader2 className="animate-spin" size={20} />
-                        Uploading note assets...
-                      </>
-                    ) : status === 'success' ? (
-                      <>
-                        <Check size={20} />
-                        Note Saved Successfully!
-                      </>
-                    ) : (
-                      <>
-                        <Upload size={20} />
-                        Confirm Library Upload
-                      </>
-                    )}
-                  </Button>
+                  <div className="space-y-2.5">
+                    {items.map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-4 rounded-2xl border border-emerald-100 bg-emerald-50/30 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-800 truncate">{item.title}</p>
+                          <p className="text-[11px] font-semibold text-slate-500">
+                            {item.category} · {item.subject} · Sem {item.semester}
+                            {item.university ? ` · ${item.university}` : ''}
+                          </p>
+                        </div>
+                        {item.publishedUrl && (
+                          <button
+                            type="button"
+                            onClick={() => openSafeExternalUrl(item.publishedUrl)}
+                            className="px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:text-indigo-600 shrink-0 cursor-pointer"
+                          >
+                            Open
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={resetWizard}
+                      className="h-11 px-5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs cursor-pointer"
+                    >
+                      Upload More
+                    </button>
+                    <Button
+                      type="button"
+                      onClick={handleClose}
+                      className="h-11 px-6 bg-[#1E293B] hover:bg-black text-white rounded-xl font-bold text-xs cursor-pointer"
+                    >
+                      Done
+                    </Button>
+                  </div>
                 </div>
-
-                {status === 'error' && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="flex items-center gap-2 p-4 bg-red-50 text-red-600 rounded-xl text-xs font-semibold border border-red-100"
-                  >
-                    <AlertCircle size={18} className="shrink-0" />
-                    <span>{errorMsg || 'Failed to save notes assets.'}</span>
-                  </motion.div>
-                )}
-              </form>
+              )}
             </div>
           </motion.div>
         </>

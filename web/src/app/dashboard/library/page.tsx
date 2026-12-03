@@ -19,12 +19,15 @@ import {
   Calendar,
   Award,
   ChevronRight,
+  Eye,
+  ThumbsUp,
+  Download,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import UploadNoteModal from '@/components/UploadNoteModal';
 import Sidebar from '@/components/Sidebar';
 import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
-import { toggleBookmark } from '@/lib/engagement';
+import { incrementDownload, incrementView, subscribeLikedNotes, toggleBookmark, toggleLike } from '@/lib/engagement';
 import { deleteNoteCompletely } from '@/lib/storage';
 import { useMounted } from '@/hooks/useMounted';
 import { GroupableNote, openSafeExternalUrl } from '@/lib/noteUtils';
@@ -61,6 +64,7 @@ function LibraryContent() {
   const [loadingUploaded, setLoadingUploaded] = useState(true);
   const [loadingAll, setLoadingAll] = useState(true);
   const [loadingSaved, setLoadingSaved] = useState(true);
+  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
 
   const mounted = useMounted();
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -146,10 +150,13 @@ function LibraryContent() {
       }
     );
 
+    const unsubscribeLiked = subscribeLikedNotes(user.uid, setLikedIds);
+
     return () => {
       unsubscribeUploaded();
       unsubscribeAll();
       unsubscribeSaved();
+      unsubscribeLiked();
     };
   }, [user, mounted]);
 
@@ -358,17 +365,53 @@ function LibraryContent() {
                           <h3 className="text-base font-bold text-[#1E293B] group-hover:text-indigo-600 transition-colors">
                             {note.title}
                           </h3>
-                          <div className="flex items-center gap-3 mt-1 text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider">
+                          <div className="flex flex-wrap items-center gap-3 mt-1 text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider">
                             <span>{note.subject}</span>
                             <span className="w-1 h-1 bg-slate-300 rounded-full" />
                             <span>Sem {note.semester}</span>
+                            {note.category && (
+                              <>
+                                <span className="w-1 h-1 bg-slate-300 rounded-full" />
+                                <span className="text-indigo-600">{note.category}</span>
+                              </>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-4 mt-1.5 text-[11px] font-bold text-slate-500">
+                            <span className="inline-flex items-center gap-1"><Eye size={12} className="text-slate-400" /> {note.views || 0}</span>
+                            <span className="inline-flex items-center gap-1"><ThumbsUp size={12} className={likedIds.has(note.id) ? 'text-indigo-600' : 'text-slate-400'} /> {note.likes || 0}</span>
+                            <span className="inline-flex items-center gap-1 text-blue-600"><Download size={12} /> {note.downloads || 0}</span>
                           </div>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2">
                         <button
-                          onClick={() => openSafeExternalUrl(note.url)}
+                          onClick={() => void toggleLike(note.id, user.uid)}
+                          className={`p-3 rounded-xl transition-all border cursor-pointer shadow-sm ${
+                            likedIds.has(note.id)
+                              ? 'bg-indigo-50 text-indigo-600 border-indigo-200'
+                              : 'bg-slate-50 text-slate-600 hover:bg-rose-50 hover:text-rose-600 border-slate-100'
+                          }`}
+                          title="Like Note"
+                        >
+                          <ThumbsUp size={18} />
+                        </button>
+                        <button
+                          onClick={() => {
+                            void incrementDownload(note.id);
+                            void incrementView(note.id);
+                            openSafeExternalUrl(note.url);
+                          }}
+                          className="p-3 bg-slate-50 text-slate-600 rounded-xl hover:bg-indigo-50 hover:text-indigo-600 transition-all border border-slate-100 cursor-pointer shadow-sm"
+                          title="Download Note"
+                        >
+                          <Download size={18} />
+                        </button>
+                        <button
+                          onClick={() => {
+                            void incrementView(note.id);
+                            openSafeExternalUrl(note.url);
+                          }}
                           className="p-3 bg-slate-50 text-slate-600 rounded-xl hover:bg-indigo-50 hover:text-indigo-600 transition-all border border-slate-100 cursor-pointer shadow-sm"
                           title="Open Note Resource"
                         >
