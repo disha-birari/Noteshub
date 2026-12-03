@@ -221,7 +221,7 @@ export async function runVoiceReActAgent(params: {
   pushStep(
     `Transcript analyzed for ${detectedSubject}. Found ${rawItems.length} deadline(s) and ${missingConcepts.length} concept(s) needing extra context.${extractionNote}`,
     'extract_action_items(transcript)',
-    `Subject: ${detectedSubject}; Deadlines: ${rawItems.map((i) => i.title).filter(Boolean).join(', ') || 'None'}`
+    `Subject: ${detectedSubject}; Deadlines: ${rawItems.map((i) => (typeof i === 'string' ? i : i.title)).filter(Boolean).join(', ') || 'None'}`
   );
 
   // STEP 2: Vector Search across user's stored note embeddings
