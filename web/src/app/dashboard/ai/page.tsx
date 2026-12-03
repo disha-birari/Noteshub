@@ -57,7 +57,7 @@ export default function AIPage() {
             </div>
             <div>
               <h1 className="text-xl font-bold text-[#1E293B]">AI Study Assistant</h1>
-              <p className="text-xs text-[#64748B] font-medium">Powered by Gemini 1.5 Flash</p>
+              <p className="text-xs text-[#64748B] font-medium">Study-Only AI Tutor • Answers academic &amp; exam questions only</p>
 
             </div>
           </div>
@@ -83,7 +83,7 @@ export default function AIPage() {
               <div>
                 <h2 className="text-2xl font-bold text-[#1E293B]">Hello {user?.displayName?.split(' ')[0] || 'Student'}!</h2>
                 <p className="text-[#64748B] mt-2 font-medium">
-                  I&apos;m your AI tutor. I can help you summarize notes, explain complex topics, or help you prepare for exams.
+                  I&apos;m your study-only AI tutor. Ask me anything related to your courses, notes, syllabus concepts, or exams. Unnecessary non-study questions cannot be answered.
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-3 w-full">
@@ -143,7 +143,7 @@ export default function AIPage() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask anything about your studies..."
+              placeholder="Ask study-related questions only (notes, syllabus, concepts, exams)..."
               className="w-full pl-6 pr-16 py-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-50 transition-all font-medium"
             />
             <button 

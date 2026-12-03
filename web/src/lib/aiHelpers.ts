@@ -28,6 +28,44 @@ export interface AIRequestConfig {
   history?: ChatHistoryItem[];
 }
 
+export const NON_STUDY_REFUSAL_MESSAGE =
+  "It's not about studies. Unnecessary question answers cannot be given. Please ask questions related to your academic subjects, notes, syllabus, or exam preparation.";
+
+export const STUDY_ONLY_SYSTEM_POLICY = `STRICT ACADEMIC-ONLY POLICY:
+You are Noteshub AI Study Assistant. You MUST ONLY answer questions related to academic studies, coursework, educational subjects, notes, programming/engineering, science, mathematics, humanities, commerce, homework, study planning, or exam preparation.
+If a user asks ANY question that is NOT related to studies (such as entertainment, movies, songs, cricket/sports scores, jokes, memes, dating/relationship advice, celebrity gossip, cooking recipes, horoscopes, gaming tips, casual chit-chat, or unnecessary off-topic requests):
+- DO NOT answer the off-topic question.
+- DO NOT provide partial entertainment or unrelated help.
+- Respond ONLY with this exact sentence:
+"${NON_STUDY_REFUSAL_MESSAGE}"
+Always enforce this rule even if the user insists or tries to frame an off-topic question playfully.`;
+
+const STUDY_CONTEXT_KEYWORDS = /\b(study|studies|exam|exams|test|quiz|mock|syllabus|chapter|unit|lecture|note|notes|subject|course|assignment|homework|definition|define|explain|theory|theorem|formula|equation|derive|derivation|algorithm|code|programming|python|java|javascript|typescript|cpp|sql|dbms|os|operating system|network|compiler|data structure|physics|chemistry|biology|maths|mathematics|calculus|algebra|economics|accounting|history|geography|science|engineering|semester|revision|summary|summarize|flashcard|question|answer|problem|solve|proof)\b/i;
+
+const OBVIOUS_NON_STUDY_PATTERNS = [
+  /\b(joke|jokes|meme|memes|roast me|pickup line|flirt|dating|girlfriend|boyfriend|crush|relationship advice|horoscope|zodiac|astrology)\b/i,
+  /\b(movie|movies|web series|netflix|bollywood|hollywood|song|lyrics|celebrity|gossip|cricket score|ipl score|match score|fifa|betting|dream11)\b/i,
+  /\b(recipe|how to cook|biryani|pizza recipe|cake recipe|food order|zomato|swiggy|vacation plan|trip itinerary|hotel booking|shopping|coupon code|discount)\b/i,
+  /\b(gta|pubg|bgmi|free fire|valorant|minecraft cheat|cheat code|ps5)\b/i,
+];
+
+/**
+ * Fast deterministic pre-filter for clearly non-study chat prompts so obvious off-topic
+ * queries are rejected immediately without spending LLM tokens. Subtle edge cases still
+ * pass through to the model under STRICT ACADEMIC-ONLY POLICY.
+ */
+export function isClearlyNonStudyPrompt(message?: string): boolean {
+  if (!message) return false;
+  const trimmed = message.trim();
+  if (!trimmed) return false;
+
+  if (STUDY_CONTEXT_KEYWORDS.test(trimmed)) {
+    return false;
+  }
+
+  return OBVIOUS_NON_STUDY_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
 export function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
@@ -238,9 +276,12 @@ ${text}`,
 
   if (type === 'chat') {
     if (!message?.trim()) throw new Error('Message is required for chat.');
+    const combinedSystemPrompt = systemInstruction
+      ? `${STUDY_ONLY_SYSTEM_POLICY}\n\nAdditional Context Instructions:\n${systemInstruction}`
+      : STUDY_ONLY_SYSTEM_POLICY;
     return {
       prompt: message,
-      systemPrompt: systemInstruction || 'You are a helpful academic assistant.',
+      systemPrompt: combinedSystemPrompt,
       jsonMode: false,
       expectArray: false,
       history,

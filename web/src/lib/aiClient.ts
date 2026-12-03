@@ -1,9 +1,11 @@
 import {
   AIPayload,
   ChatHistoryItem,
+  NON_STUDY_REFUSAL_MESSAGE,
   buildAIRequestConfig,
   callOpenAICompatibleProvider,
   getErrorMessage,
+  isClearlyNonStudyPrompt,
   parseAIJson,
   sanitizeHistory,
 } from './aiHelpers';
@@ -335,6 +337,11 @@ async function writeCache(queryText: string, answerText: string, cacheType: 'cha
 export const generateAI = async (payload: AIPayload) => {
   const { type, message, text, history, systemInstruction } = payload;
 
+  // Enforce strict study-only rule immediately for clearly off-topic assistant queries
+  if (type === 'chat' && message && isClearlyNonStudyPrompt(message)) {
+    return NON_STUDY_REFUSAL_MESSAGE;
+  }
+
   // Use RAG-lite cache only for standalone queries (not grounded/multi-turn tutor chats)
   const isStandaloneChat = type === 'chat' && !systemInstruction && (!history || history.length === 0);
   if (isStandaloneChat && message) {
@@ -347,9 +354,13 @@ export const generateAI = async (payload: AIPayload) => {
 
   const result = await executeCoreAI(payload);
 
-  if (isStandaloneChat && message && typeof result === 'string') {
+  const isRefusal =
+    typeof result === 'string' &&
+    result.toLowerCase().includes('not about studies');
+
+  if (!isRefusal && isStandaloneChat && message && typeof result === 'string') {
     await writeCache(message, result, 'chat');
-  } else if (type === 'summary' && text && typeof result === 'string') {
+  } else if (!isRefusal && type === 'summary' && text && typeof result === 'string') {
     await writeCache(text, result, 'summary');
   }
 
