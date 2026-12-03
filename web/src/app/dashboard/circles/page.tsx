@@ -17,6 +17,7 @@ import { db } from '@/lib/firebase';
 import { collection, query, where, onSnapshot, addDoc, serverTimestamp, doc, getDoc, setDoc, updateDoc, increment } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
 import { useMounted } from '@/hooks/useMounted';
+import { matchesTokenInText } from '@/lib/noteUtils';
 
 interface CircleUserData {
   branch?: string;
@@ -141,11 +142,12 @@ export default function CirclesPage() {
 
   const filteredCircles = circles.filter((circle) => {
     if (!searchQuery.trim()) return true;
-    const q = searchQuery.trim().toLowerCase();
-    return (
-      circle.name?.toLowerCase().includes(q) ||
-      circle.description?.toLowerCase().includes(q) ||
-      circle.creatorName?.toLowerCase().includes(q)
+    const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return tokens.every(
+      (tok) =>
+        matchesTokenInText(circle.name, tok) ||
+        matchesTokenInText(circle.description, tok) ||
+        matchesTokenInText(circle.creatorName, tok)
     );
   });
 

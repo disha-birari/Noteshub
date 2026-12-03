@@ -35,7 +35,11 @@ import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
 import { db } from '@/lib/firebase';
 import { doc, collection, onSnapshot } from 'firebase/firestore';
 import { incrementView, subscribeLikedNotes, toggleLike, toggleBookmark } from '@/lib/engagement';
-import { openSafeExternalUrl } from '@/lib/noteUtils';
+import {
+  matchesStructuredNoteSearch,
+  matchesSubjectSearch,
+  openSafeExternalUrl,
+} from '@/lib/noteUtils';
 import { 
   addCustomSubjectToCurriculum,
   subscribeCurriculumProgress,
@@ -50,6 +54,7 @@ interface UserProfileData {
   branch?: string;
   semester?: string;
   year?: string;
+  university?: string;
   onboardingCompleted?: boolean;
 }
 
@@ -63,6 +68,7 @@ interface DashboardNote {
   year?: string;
   category?: string;
   university?: string;
+  fileName?: string;
   likes?: number;
   downloads?: number;
   views?: number;
@@ -78,7 +84,6 @@ export default function DashboardPage() {
   // Profile and default data states
   const [userData, setUserData] = useState<UserProfileData | null>(null);
   const [notes, setNotes] = useState<DashboardNote[]>([]);
-  const [recommendedNotes, setRecommendedNotes] = useState<DashboardNote[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
 
   const mounted = useMounted();
@@ -175,7 +180,6 @@ export default function DashboardPage() {
             });
 
             scoredNotes.sort((a, b) => (b.recommendationScore || 0) - (a.recommendationScore || 0));
-            setRecommendedNotes(scoredNotes.slice(0, 4));
             setNotes(scoredNotes);
           });
         }
@@ -266,38 +270,15 @@ export default function DashboardPage() {
     }
   };
 
-  const filteredNotes = notes.filter((note) => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.trim().toLowerCase();
-    return (
-      note.title?.toLowerCase().includes(q) ||
-      note.subject?.toLowerCase().includes(q) ||
-      note.category?.toLowerCase().includes(q) ||
-      note.university?.toLowerCase().includes(q) ||
-      note.branch?.toLowerCase().includes(q) ||
-      `sem ${note.semester || ''}`.toLowerCase().includes(q) ||
-      note.semester?.toString().toLowerCase().includes(q)
-    );
-  });
+  const filteredNotes = notes.filter((note) =>
+    matchesStructuredNoteSearch(note, searchQuery)
+  );
 
-  const filteredSubjects = subjects.filter((subject) => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.trim().toLowerCase();
-    return (
-      subject.name.toLowerCase().includes(q) ||
-      subject.code.toLowerCase().includes(q) ||
-      subject.units?.some((u) => u.name.toLowerCase().includes(q))
-    );
-  });
+  const filteredSubjects = subjects.filter((subject) =>
+    matchesSubjectSearch(subject, searchQuery)
+  );
 
-  const filteredRecommendedNotes = recommendedNotes.filter((note) => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.trim().toLowerCase();
-    return (
-      note.title?.toLowerCase().includes(q) ||
-      note.subject?.toLowerCase().includes(q)
-    );
-  });
+  const filteredRecommendedNotes = filteredNotes.slice(0, 4);
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex">
@@ -506,7 +487,7 @@ export default function DashboardPage() {
                           onClick={() => setActiveView('library')}
                           className="px-3 py-1 bg-indigo-600 text-white rounded-lg text-[11px] font-bold hover:bg-indigo-700 cursor-pointer"
                         >
-                          Browse {filteredNotes.length} Matching Notes →
+                          Open All in Study Materials →
                         </button>
                       )}
                       <button
@@ -518,6 +499,44 @@ export default function DashboardPage() {
                       </button>
                     </div>
                   </div>
+
+                  {filteredNotes.length > 0 && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+                      {filteredNotes.slice(0, 6).map((note) => (
+                        <div
+                          key={note.id}
+                          className="bg-white p-3.5 rounded-xl border border-indigo-100 flex items-center justify-between gap-3 shadow-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-900 truncate">{note.title}</p>
+                            <p className="text-[10px] font-semibold text-slate-500 truncate">
+                              {note.subject} · Sem {note.semester || '1'}
+                              {note.university ? ` · ${note.university}` : ''}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void incrementView(note.id);
+                                openSafeExternalUrl(note.url);
+                              }}
+                              className="px-2.5 py-1.5 bg-[#1E293B] text-white rounded-lg text-[10px] font-bold cursor-pointer"
+                            >
+                              Open
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => router.push(`/dashboard/ai-tools/workspace?noteId=${note.id}`)}
+                              className="px-2.5 py-1.5 bg-indigo-50 text-indigo-700 rounded-lg text-[10px] font-bold cursor-pointer"
+                            >
+                              AI Study
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -682,6 +701,20 @@ export default function DashboardPage() {
                       </div>
                     );
                   })}
+                </div>
+              ) : searchQuery.trim() && subjects.length > 0 ? (
+                <div className="text-center py-12 bg-white border border-slate-100 rounded-3xl shadow-sm space-y-3">
+                  <Search size={32} className="mx-auto text-slate-300" />
+                  <h3 className="font-bold text-slate-700 text-sm">
+                    No curriculum subjects matching &quot;{searchQuery.trim()}&quot;
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="px-4 py-2 bg-indigo-50 text-indigo-700 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Clear Search
+                  </button>
                 </div>
               ) : (
                 <div className="text-center py-16 bg-white border border-slate-100 rounded-3xl shadow-sm">

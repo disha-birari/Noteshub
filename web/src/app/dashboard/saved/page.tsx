@@ -10,7 +10,7 @@ import { Bookmark, ExternalLink, Trash2, Loader2, Search, X } from 'lucide-react
 import { motion } from 'framer-motion';
 import { toggleBookmark } from '@/lib/engagement';
 import { useMounted } from '@/hooks/useMounted';
-import { openSafeExternalUrl } from '@/lib/noteUtils';
+import { matchesTokenInText, openSafeExternalUrl } from '@/lib/noteUtils';
 
 interface SavedNoteItem {
   id: string;
@@ -64,10 +64,9 @@ export default function SavedNotesPage() {
 
   const filteredSaved = savedNotes.filter((note) => {
     if (!searchQuery.trim()) return true;
-    const q = searchQuery.trim().toLowerCase();
-    return (
-      note.title?.toLowerCase().includes(q) ||
-      note.subject?.toLowerCase().includes(q)
+    const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return tokens.every(
+      (tok) => matchesTokenInText(note.title, tok) || matchesTokenInText(note.subject, tok)
     );
   });
 

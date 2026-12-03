@@ -24,6 +24,7 @@ import {
   formatSubjectLabel,
   GroupableNote,
   groupNotesBySemesterAndSubject,
+  matchesStructuredNoteSearch,
   normalizeSubjectKey,
   openSafeExternalUrl,
 } from '@/lib/noteUtils';
@@ -106,28 +107,8 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
       if (universityFilter !== 'all') {
         if ((note.university || '').trim().toLowerCase() !== universityFilter.toLowerCase()) return false;
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        const matchesTitle = note.title?.toLowerCase().includes(q);
-        const matchesSubject = note.subject?.toLowerCase().includes(q);
-        const matchesCategory = note.category?.toLowerCase().includes(q);
-        const matchesUniv = note.university?.toLowerCase().includes(q);
-        const matchesFile = note.fileName?.toLowerCase().includes(q);
-        const matchesBranch = note.branch?.toLowerCase().includes(q);
-        const matchesSem = `sem ${note.semester || ''} semester ${note.semester || ''}`.toLowerCase().includes(q);
-        const matchesDesc = note.description?.toLowerCase().includes(q);
-        if (
-          !matchesTitle &&
-          !matchesSubject &&
-          !matchesCategory &&
-          !matchesUniv &&
-          !matchesFile &&
-          !matchesBranch &&
-          !matchesSem &&
-          !matchesDesc
-        ) {
-          return false;
-        }
+      if (searchQuery.trim() && !matchesStructuredNoteSearch(note, searchQuery)) {
+        return false;
       }
       return true;
     });
@@ -201,7 +182,7 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by subject, title, file name, university, or note text..."
+              placeholder="Search by subject, title, university (e.g. SPPU), or file name..."
               className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
             />
             {searchQuery && (
