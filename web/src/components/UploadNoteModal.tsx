@@ -8,6 +8,7 @@ import { Button } from './ui/button';
 import { extractTextFromPDF } from '@/lib/pdfParser';
 import { extractTextFromImage } from '@/lib/tesseractParser';
 import { useMounted } from '@/hooks/useMounted';
+import { getCurriculumSubjectSuggestions } from '@/lib/noteUtils';
 
 interface UploadNoteModalProps {
   isOpen: boolean;
@@ -176,11 +177,17 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
                   <input
                     required
                     type="text"
+                    list="upload-subject-suggestions"
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
-                    placeholder="e.g. Mathematics II"
+                    placeholder="e.g. Computer Graphics"
                     className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-indigo-500 transition-all font-semibold text-xs"
                   />
+                  <datalist id="upload-subject-suggestions">
+                    {getCurriculumSubjectSuggestions(branch, semester).map((subName) => (
+                      <option key={subName} value={subName} />
+                    ))}
+                  </datalist>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">

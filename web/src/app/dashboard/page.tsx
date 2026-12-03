@@ -30,10 +30,11 @@ import {
 import { Button } from '@/components/ui/button';
 import Sidebar from '@/components/Sidebar';
 import UploadNoteModal from '@/components/UploadNoteModal';
+import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, collection, query, where, onSnapshot } from 'firebase/firestore';
-import { incrementView, toggleLike, incrementDownload, toggleBookmark } from '@/lib/engagement';
-import { formatDistanceToNow } from 'date-fns';
+import { incrementView, toggleLike, toggleBookmark } from '@/lib/engagement';
+import { openSafeExternalUrl } from '@/lib/noteUtils';
 import { 
   getCurriculumProgress, 
   cacheUserProfile, 
@@ -181,7 +182,7 @@ export default function DashboardPage() {
   }, [fetchData]);
 
   // Handle unit note review trigger
-  const handleReviewNotes = (subjectId: string, unitId: string) => {
+  const handleReviewNotes = (subjectId: string, unitId: string, subjectName: string) => {
     if (!user || !userData) return;
     const normBranch = (userData.branch || 'cse').toLowerCase();
     const normSem = userData.semester || '1';
@@ -190,8 +191,8 @@ export default function DashboardPage() {
     const updatedList = updateUnitProgress(user.uid, normBranch, normSem, subjectId, unitId, 'notes');
     setSubjects(updatedList);
 
-    // Redirect to library notes
-    router.push('/dashboard/library');
+    // Redirect straight to that semester + subject's notes section in Library
+    router.push(`/dashboard/library?tab=browse&sem=${normSem}&subject=${encodeURIComponent(subjectName)}`);
   };
 
   // Prevent hydration mismatch and wait for auth
@@ -509,7 +510,7 @@ export default function DashboardPage() {
                                         <div className="flex flex-wrap items-center gap-2 pt-2 md:pt-0 border-t md:border-t-0 border-slate-50">
                                           
                                           <button
-                                            onClick={() => handleReviewNotes(subject.id, unit.id)}
+                                            onClick={() => handleReviewNotes(subject.id, unit.id, subject.name)}
                                             className="px-3 h-8.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold rounded-lg text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors shadow-sm"
                                             title="View syllabus notes file"
                                           >
@@ -608,7 +609,7 @@ export default function DashboardPage() {
 
                         <div className="flex items-center gap-2 mt-2">
                           <button 
-                            onClick={() => { incrementView(note.id); window.open(note.url, '_blank'); }}
+                            onClick={() => { incrementView(note.id); openSafeExternalUrl(note.url); }}
                             className="flex-1 h-10 bg-[#1E293B] text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-black transition-all cursor-pointer"
                           >
                             <Eye size={14} /> View Note
@@ -634,10 +635,10 @@ export default function DashboardPage() {
                 </section>
               )}
 
-              {/* All notes uploaded recently list */}
+              {/* All notes arranged by Semester -> Subject */}
               <section>
                 <div className="flex justify-between items-center mb-4">
-                  <h2 className="text-base font-bold text-[#1E293B]">Recent from your specialization</h2>
+                  <h2 className="text-base font-bold text-[#1E293B]">Semester &amp; Subject-Wise Notes</h2>
                   <Button 
                     onClick={() => setIsUploadModalOpen(true)}
                     className="h-9 px-3.5 bg-slate-900 text-white hover:bg-black font-bold rounded-lg text-xs flex items-center gap-1 cursor-pointer"
@@ -645,47 +646,17 @@ export default function DashboardPage() {
                     <Plus size={14} /> Upload PDF
                   </Button>
                 </div>
-                <div className="space-y-3">
-                  {filteredNotes.length > 0 ? (
-                    filteredNotes.map((note) => (
-                      <div 
-                        key={note.id}
-                        className="bg-white p-4 rounded-2xl border border-[#F1F5F9] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hover:border-blue-100 transition-all group text-left"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 bg-slate-50 text-slate-400 rounded-lg flex items-center justify-center group-hover:bg-blue-50 group-hover:text-blue-500 transition-colors shrink-0">
-                            <FileText size={18} />
-                          </div>
-                          <div>
-                            <h4 className="font-bold text-[#1E293B] text-xs leading-tight">{note.title}</h4>
-                            <div className="flex items-center gap-2 mt-1.5 text-[9px] font-bold text-slate-400 uppercase">
-                              <span>{note.subject}</span>
-                              <span className="w-1 h-1 bg-[#CBD5E1] rounded-full" />
-                              <span>{note.createdAt ? formatDistanceToNow(new Date(note.createdAt.seconds * 1000)) + ' ago' : 'Just now'}</span>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-6 justify-between sm:justify-end w-full sm:w-auto pt-1 sm:pt-0 border-t sm:border-t-0 border-slate-50">
-                          <div className="flex items-center gap-3 text-[#94A3B8]">
-                            <div className="flex items-center gap-1 text-[10px] font-bold"><Eye size={12} /> {note.views || 0}</div>
-                            <div className="flex items-center gap-1 text-[10px] font-bold"><ThumbsUp size={12} /> {note.likes || 0}</div>
-                          </div>
-                          <button 
-                            onClick={() => { incrementDownload(note.id); incrementView(note.id); window.open(note.url, '_blank'); }}
-                            className="h-9 px-3 border border-[#E2E8F0] rounded-lg text-xs font-bold text-[#1E293B] hover:bg-slate-50 flex items-center gap-1 cursor-pointer"
-                          >
-                            <Download size={14} /> Get PDF
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="text-center py-10 bg-slate-50/50 border-2 border-dashed border-slate-200 rounded-2xl">
-                      <FileText className="mx-auto text-slate-300 mb-2" size={28} />
-                      <p className="text-xs font-bold text-slate-400 uppercase">No notes found for this query.</p>
-                    </div>
-                  )}
-                </div>
+                <SemesterSubjectNotesGrid
+                  notes={filteredNotes}
+                  currentUserId={user.uid}
+                  initialBranch={userData?.branch || 'cse'}
+                  initialSemester={userData?.semester?.toString() || 'all'}
+                  onOpenAI={(note) => router.push(`/dashboard/ai-tools/workspace?noteId=${note.id}`)}
+                  onBookmark={(note) => {
+                    if (user) void toggleBookmark(user.uid, note.id, { ...note });
+                  }}
+                  emptyMessage="No notes found for this specialization and semester filter."
+                />
               </section>
             </motion.div>
           )}

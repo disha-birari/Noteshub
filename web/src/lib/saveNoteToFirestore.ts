@@ -1,5 +1,6 @@
 import { db } from '@/lib/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { normalizeSubjectKey, normalizeText } from './noteUtils';
 
 export interface NoteExtraMetadata {
   branch?: string;
@@ -10,15 +11,12 @@ export interface NoteExtraMetadata {
   fileType?: string;
   fileSize?: number;
   filePath?: string;
+  contentHash?: string;
+  subjectKey?: string;
 }
 
 /**
- * Saves a note's metadata to Firestore
- * @param title Title of the note
- * @param subject Subject of the note
- * @param url Public URL of the file (from Supabase)
- * @param userId ID of the user who uploaded the note
- * @param extraMetadata Additional fields like branch, semester, etc.
+ * Saves a note's metadata to Firestore.
  */
 export const saveNoteToFirestore = async (
   title: string,
@@ -28,14 +26,17 @@ export const saveNoteToFirestore = async (
   extraMetadata: NoteExtraMetadata = {}
 ) => {
   try {
-    // Strip undefined fields because Firestore rejects undefined property values
+    const cleanTitle = normalizeText(title);
+    const cleanSubject = normalizeText(subject) || 'General';
+
     const sanitizedExtra = Object.fromEntries(
       Object.entries(extraMetadata).filter(([, value]) => value !== undefined && value !== '')
     );
 
     const noteData = {
-      title,
-      subject,
+      title: cleanTitle,
+      subject: cleanSubject,
+      subjectKey: extraMetadata.subjectKey || normalizeSubjectKey(cleanSubject),
       url,
       uploadedBy: userId,
       createdAt: serverTimestamp(),
