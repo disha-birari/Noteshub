@@ -12,12 +12,49 @@ import {
   browserSessionPersistence,
   sendPasswordResetEmail
 } from "firebase/auth";
-import { auth, googleProvider } from "@/lib/firebase";
+import { auth, db, googleProvider } from "@/lib/firebase";
+import { doc, getDoc } from "firebase/firestore";
 import { Button } from "@/components/ui/button";
 import { motion, AnimatePresence } from "framer-motion";
 
 interface AuthContentProps {
   initialMode?: 'login' | 'signup';
+}
+
+function formatAuthError(err: unknown): { code?: string; message: string } {
+  const authErr = err as { code?: string; message?: string };
+  const code = authErr.code;
+
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return {
+        code,
+        message:
+          "Incorrect email or password, or no password-based account exists for this email. If you're new, switch to Sign Up — or if you signed up with Google, use 'Sign in with Google' below.",
+      };
+    case 'auth/email-already-in-use':
+      return { code, message: 'An account with this email already exists. Please switch to Sign In.' };
+    case 'auth/weak-password':
+      return { code, message: 'Password must be at least 6 characters long.' };
+    case 'auth/invalid-email':
+      return { code, message: 'Please enter a valid email address.' };
+    case 'auth/too-many-requests':
+      return { code, message: 'Too many failed attempts. Please wait a moment or click "Forgot password?".' };
+    case 'auth/popup-closed-by-user':
+      return { code, message: 'Google Sign-In was cancelled before completion.' };
+    case 'auth/account-exists-with-different-credential':
+      return { code, message: 'This email is already linked to another sign-in method. Try signing in with Google.' };
+    case 'auth/invalid-api-key':
+    case 'auth/network-request-failed':
+      return {
+        code,
+        message: 'Firebase configuration or network error. Please verify your connection and .env.local keys.',
+      };
+    default:
+      return { code, message: authErr.message || 'Authentication failed. Please try again.' };
+  }
 }
 
 export default function AuthContent({ initialMode = 'login' }: AuthContentProps) {
@@ -28,15 +65,32 @@ export default function AuthContent({ initialMode = 'login' }: AuthContentProps)
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [errorCode, setErrorCode] = useState<string | undefined>(undefined);
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+
+  const redirectAfterAuth = async (uid: string) => {
+    try {
+      const userSnap = await getDoc(doc(db, 'users', uid));
+      if (userSnap.exists() && userSnap.data()?.onboardingCompleted) {
+        router.push('/dashboard');
+        return;
+      }
+    } catch (err) {
+      console.warn('Could not check onboarding state, routing to questionnaire:', err);
+    }
+    router.push('/questionnaire');
+  };
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError('');
+    setErrorCode(undefined);
     setSuccess('');
+
+    const cleanEmail = email.trim();
 
     try {
       // Set persistence based on "Remember Me"
@@ -45,52 +99,68 @@ export default function AuthContent({ initialMode = 'login' }: AuthContentProps)
         rememberMe ? browserLocalPersistence : browserSessionPersistence
       );
 
+      let uid = '';
       if (isLogin) {
-        await signInWithEmailAndPassword(auth, email, password);
+        const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+        uid = cred.user.uid;
       } else {
-        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-        if (name) {
-          await updateProfile(userCredential.user, { displayName: name });
+        const userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+        if (name.trim()) {
+          await updateProfile(userCredential.user, { displayName: name.trim() });
         }
+        uid = userCredential.user.uid;
       }
-      router.push('/questionnaire');
+      await redirectAfterAuth(uid);
     } catch (err: unknown) {
       console.error("Auth Error:", err);
-      const authErr = err as { code?: string; message?: string };
-      if (authErr.code === 'auth/invalid-api-key' || authErr.code === 'auth/network-request-failed') {
-        setError("Firebase configuration error. Please ensure you have replaced the placeholder API keys in .env.local with your real project keys.");
-      } else {
-        setError(authErr.message || "Authentication failed.");
-      }
+      const formatted = formatAuthError(err);
+      setError(formatted.message);
+      setErrorCode(formatted.code);
     } finally {
       setLoading(false);
     }
   };
 
   const handleForgotPassword = async () => {
-    if (!email) {
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
       setError("Please enter your email address first.");
+      setErrorCode(undefined);
       return;
     }
     setLoading(true);
     setError('');
+    setErrorCode(undefined);
     setSuccess('');
     try {
-      await sendPasswordResetEmail(auth, email);
-      setSuccess("Password reset email sent! Please check your inbox.");
+      await sendPasswordResetEmail(auth, cleanEmail);
+      setSuccess("Password reset email sent! Please check your inbox (and spam folder).");
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to send password reset email.");
+      const formatted = formatAuthError(err);
+      setError(formatted.message);
+      setErrorCode(formatted.code);
     } finally {
       setLoading(false);
     }
   };
 
   const handleGoogleSignIn = async () => {
+    setLoading(true);
+    setError('');
+    setErrorCode(undefined);
     try {
-      await signInWithPopup(auth, googleProvider);
-      router.push('/questionnaire');
+      await setPersistence(
+        auth,
+        rememberMe ? browserLocalPersistence : browserSessionPersistence
+      );
+      const cred = await signInWithPopup(auth, googleProvider);
+      await redirectAfterAuth(cred.user.uid);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Google Sign-In failed.");
+      const formatted = formatAuthError(err);
+      setError(formatted.message);
+      setErrorCode(formatted.code);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -109,9 +179,41 @@ export default function AuthContent({ initialMode = 'login' }: AuthContentProps)
         </div>
 
         {/* Auth Card */}
-        <div className="bg-white rounded-2xl border border-[#F1F5F9] p-12 shadow-[0px_8px_10px_-6px_rgba(226,232,240,0.50),0px_20px_25px_-5px_rgba(226,232,240,0.50)]">
+        <div className="bg-white rounded-2xl border border-[#F1F5F9] p-8 sm:p-12 shadow-[0px_8px_10px_-6px_rgba(226,232,240,0.50),0px_20px_25px_-5px_rgba(226,232,240,0.50)]">
+          {/* Mode Tabs */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl mb-6">
+            <button
+              type="button"
+              onClick={() => {
+                setIsLogin(true);
+                setError('');
+                setErrorCode(undefined);
+                setSuccess('');
+              }}
+              className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                isLogin ? 'bg-white text-[#1E293B] shadow-sm' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsLogin(false);
+                setError('');
+                setErrorCode(undefined);
+                setSuccess('');
+              }}
+              className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                !isLogin ? 'bg-white text-[#1E293B] shadow-sm' : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              Sign Up
+            </button>
+          </div>
+
           <div className="flex flex-col gap-3 mb-8">
-            <h2 className="text-[30px] font-black text-[#1E293B] tracking-tight leading-tight">
+            <h2 className="text-[28px] sm:text-[30px] font-black text-[#1E293B] tracking-tight leading-tight">
               {isLogin ? 'Welcome to Notes Hub' : 'Create an Account'}
             </h2>
             <p className="text-base text-[#64748B]">Please enter your details</p>
@@ -119,8 +221,21 @@ export default function AuthContent({ initialMode = 'login' }: AuthContentProps)
 
           <form onSubmit={handleAuth} className="flex flex-col gap-5">
             {error && (
-              <div className="p-3 bg-red-50 text-red-600 text-xs font-semibold rounded-md border border-red-100 whitespace-pre-wrap">
-                {error}
+              <div className="p-3.5 bg-red-50 text-red-600 text-xs font-semibold rounded-lg border border-red-100 space-y-2">
+                <p className="whitespace-pre-wrap leading-relaxed">{error}</p>
+                {isLogin && errorCode === 'auth/invalid-credential' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsLogin(false);
+                      setError('');
+                      setErrorCode(undefined);
+                    }}
+                    className="text-xs font-bold text-[#197FE6] hover:underline cursor-pointer block"
+                  >
+                    Create a new account with this email →
+                  </button>
+                )}
               </div>
             )}
 
@@ -254,6 +369,8 @@ export default function AuthContent({ initialMode = 'login' }: AuthContentProps)
             onClick={() => {
               setIsLogin(!isLogin);
               setError('');
+              setErrorCode(undefined);
+              setSuccess('');
             }}
             className="text-base font-bold text-[#197FE6] hover:underline"
           >
