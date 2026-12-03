@@ -75,7 +75,9 @@ function LibraryContent() {
   const [savedNotes, setSavedNotes] = useState<LibraryNote[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [weeklyFocusSessions, setWeeklyFocusSessions] = useState(0);
-  const [examPlans, setExamPlans] = useState<StudyPlanExam[]>([]);
+  const [upcomingExams, setUpcomingExams] = useState<
+    Array<{ id: string; subject: string; date: string; daysLeft: number }>
+  >([]);
 
   // Tabs and Loaders
   const [activeSubTab, setActiveSubTab] = useState<
@@ -123,29 +125,6 @@ function LibraryContent() {
       },
     ];
   }, [subjects, weeklyFocusSessions]);
-
-  const upcomingExams = useMemo(() => {
-    const now = Date.now();
-    return examPlans
-      .filter((plan) => Boolean(plan.examDate))
-      .map((plan) => {
-        const parsed = new Date(plan.examDate as string);
-        const diffMs = parsed.getTime() - now;
-        const daysLeft = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
-        return {
-          id: plan.id,
-          subject: plan.subjectName || plan.subject || plan.title || 'Scheduled Exam',
-          date: Number.isNaN(parsed.getTime())
-            ? String(plan.examDate)
-            : parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-          daysLeft,
-          timestamp: parsed.getTime(),
-        };
-      })
-      .filter((exam) => !Number.isNaN(exam.timestamp) && exam.timestamp >= now - 86400000)
-      .sort((a, b) => a.timestamp - b.timestamp)
-      .slice(0, 3);
-  }, [examPlans]);
 
   // Cross-reference per-user liked & downloaded snapshots against live allNotes for real-time engagement counts
   const liveAllNotesMap = useMemo(() => {
@@ -281,11 +260,32 @@ function LibraryContent() {
     const unsubscribePlans = onSnapshot(
       plansQuery,
       (snapshot) => {
-        const plans = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<StudyPlanExam, 'id'>),
-        }));
-        setExamPlans(plans);
+        const now = Date.now();
+        const computed = snapshot.docs
+          .map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<StudyPlanExam, 'id'>),
+          }))
+          .filter((plan) => Boolean(plan.examDate))
+          .map((plan) => {
+            const parsed = new Date(plan.examDate as string);
+            const diffMs = parsed.getTime() - now;
+            const daysLeft = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+            return {
+              id: plan.id,
+              subject: plan.subjectName || plan.subject || plan.title || 'Scheduled Exam',
+              date: Number.isNaN(parsed.getTime())
+                ? String(plan.examDate)
+                : parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+              daysLeft,
+              timestamp: parsed.getTime(),
+            };
+          })
+          .filter((exam) => !Number.isNaN(exam.timestamp) && exam.timestamp >= now - 86400000)
+          .sort((a, b) => a.timestamp - b.timestamp)
+          .slice(0, 3)
+          .map(({ id, subject, date, daysLeft }) => ({ id, subject, date, daysLeft }));
+        setUpcomingExams(computed);
       },
       (err) => console.error('Error loading exam plans:', err)
     );
