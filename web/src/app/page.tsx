@@ -41,7 +41,7 @@ export default function LandingPage() {
             ) : (
               <Button 
                 className="bg-primary text-white text-sm font-bold h-10 px-5 rounded-lg hover:opacity-90 transition-opacity"
-                onClick={() => router.push('/auth')}
+                onClick={() => router.push('/signup')}
               >
                 Get Started Free
               </Button>
@@ -275,7 +275,7 @@ export default function LandingPage() {
                   <div className="flex flex-wrap justify-center gap-5 mt-4">
                     <Button 
                       className="h-16 px-10 bg-white text-[#1E293B] text-[18px] font-bold rounded-2xl hover:bg-[#F8FAFC] shadow-lg transition-all"
-                      onClick={() => router.push('/auth')}
+                      onClick={() => router.push('/signup')}
                     >
                        Create Free Account
                     </Button>
