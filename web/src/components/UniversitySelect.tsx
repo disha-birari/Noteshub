@@ -65,7 +65,12 @@ export default function UniversitySelect({
 
   const isExactVerified = Boolean(
     value.trim() &&
-      options.some((opt) => opt.name.toLowerCase() === value.trim().toLowerCase())
+      (REAL_UNIVERSITIES.some(
+        (opt) =>
+          opt.name.toLowerCase() === value.trim().toLowerCase() ||
+          opt.aliases?.some((a) => a.toLowerCase() === value.trim().toLowerCase())
+      ) ||
+        options.some((opt) => opt.name.toLowerCase() === value.trim().toLowerCase()))
   );
 
   return (
@@ -81,16 +86,34 @@ export default function UniversitySelect({
           value={value}
           onFocus={() => {
             setOpen(true);
-            if (value.trim().length < 2) {
+            const q = value.trim().toLowerCase();
+            if (q.length < 2) {
               setOptions(REAL_UNIVERSITIES.slice(0, 12));
+            } else {
+              const instant = REAL_UNIVERSITIES.filter(
+                (u) =>
+                  u.name.toLowerCase().includes(q) ||
+                  u.city?.toLowerCase().includes(q) ||
+                  u.aliases?.some((a) => a.toLowerCase().includes(q))
+              );
+              if (instant.length > 0) setOptions(instant);
             }
           }}
           onChange={(e) => {
             const nextVal = e.target.value;
             onChange(nextVal);
             if (!open) setOpen(true);
-            if (nextVal.trim().length < 2) {
+            const q = nextVal.trim().toLowerCase();
+            if (q.length < 2) {
               setOptions(REAL_UNIVERSITIES.slice(0, 12));
+            } else {
+              const instant = REAL_UNIVERSITIES.filter(
+                (u) =>
+                  u.name.toLowerCase().includes(q) ||
+                  u.city?.toLowerCase().includes(q) ||
+                  u.aliases?.some((a) => a.toLowerCase().includes(q))
+              );
+              setOptions(instant);
             }
           }}
           placeholder={placeholder}

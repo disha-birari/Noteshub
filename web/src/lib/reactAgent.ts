@@ -1,5 +1,5 @@
 import { db } from './firebase';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, setDoc } from 'firebase/firestore';
 import { generateAI } from './aiClient';
 import { parseAIJson } from './aiHelpers';
 import { searchUserNoteVectors, VectorSearchMatch } from './voiceAndVector';
@@ -64,8 +64,20 @@ async function webSearchTool(topic: string): Promise<EnrichedWebContext | null> 
   if (!clean) return null;
 
   try {
+    let targetTitle = clean;
+    const searchUrl = `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(
+      clean
+    )}&limit=1&format=json&origin=*`;
+    const searchRes = await fetch(searchUrl);
+    if (searchRes.ok) {
+      const searchJson = (await searchRes.json()) as [string, string[]];
+      if (Array.isArray(searchJson?.[1]) && searchJson[1][0]) {
+        targetTitle = searchJson[1][0];
+      }
+    }
+
     const wikiUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(
-      clean.replace(/\s+/g, '_')
+      targetTitle.replace(/\s+/g, '_')
     )}`;
     const wikiRes = await fetch(wikiUrl);
     if (wikiRes.ok) {

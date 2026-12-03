@@ -6,7 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { Bookmark, ExternalLink, Trash2, Loader2 } from 'lucide-react';
+import { Bookmark, ExternalLink, Trash2, Loader2, Search, X } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { toggleBookmark } from '@/lib/engagement';
 import { useMounted } from '@/hooks/useMounted';
@@ -23,6 +23,7 @@ export default function SavedNotesPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [savedNotes, setSavedNotes] = useState<SavedNoteItem[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
   const [loadingData, setLoadingData] = useState(true);
   const mounted = useMounted();
 
@@ -61,13 +62,43 @@ export default function SavedNotesPage() {
     );
   }
 
+  const filteredSaved = savedNotes.filter((note) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.trim().toLowerCase();
+    return (
+      note.title?.toLowerCase().includes(q) ||
+      note.subject?.toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex">
       <Sidebar />
       <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10">
-        <header className="mb-10">
-          <h1 className="text-3xl font-black text-[#1E293B]">Saved Notes</h1>
-          <p className="text-[#64748B] font-medium mt-1">Your personal collection of important resources</p>
+        <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-black text-[#1E293B]">Saved Notes</h1>
+            <p className="text-[#64748B] font-medium mt-1">Your personal collection of important resources</p>
+          </div>
+          <div className="relative w-full sm:w-72">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search saved notes or subjects..."
+              className="w-full pl-10 pr-8 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
         </header>
 
         <div className="grid grid-cols-1 gap-4">
@@ -75,8 +106,8 @@ export default function SavedNotesPage() {
             <div className="flex justify-center py-20 text-slate-300">
               <Loader2 className="animate-spin" size={32} />
             </div>
-          ) : savedNotes.length > 0 ? (
-            savedNotes.map((note) => (
+          ) : filteredSaved.length > 0 ? (
+            filteredSaved.map((note) => (
               <motion.div
                 layout
                 initial={{ opacity: 0, y: 10 }}

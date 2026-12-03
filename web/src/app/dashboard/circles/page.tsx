@@ -8,7 +8,9 @@ import {
   Users, 
   Plus, 
   ArrowRight, 
-  Loader2
+  Loader2,
+  Search,
+  X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { db } from '@/lib/firebase';
@@ -34,6 +36,7 @@ export default function CirclesPage() {
   const router = useRouter();
   const [userData, setUserData] = useState<CircleUserData | null>(null);
   const [circles, setCircles] = useState<CircleItem[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
   const [loadingData, setLoadingData] = useState(true);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const mounted = useMounted();
@@ -136,22 +139,53 @@ export default function CirclesPage() {
 
   if (!mounted || loading || !user) return null;
 
+  const filteredCircles = circles.filter((circle) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.trim().toLowerCase();
+    return (
+      circle.name?.toLowerCase().includes(q) ||
+      circle.description?.toLowerCase().includes(q) ||
+      circle.creatorName?.toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex">
       <Sidebar />
       <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10">
-        <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8 lg:mb-10">
+        <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 lg:mb-8">
           <div>
             <h1 className="text-3xl font-black text-[#1E293B]">Study Circles</h1>
             <p className="text-[#64748B] font-medium mt-1">Collaborate with peers from {userData?.branch?.toUpperCase()}</p>
           </div>
-          <Button 
-            onClick={() => setIsCreateModalOpen(true)}
-            className="bg-[#1E293B] text-white rounded-xl px-6 h-12 font-bold flex items-center gap-2 hover:bg-black shadow-lg transition-all"
-          >
-            <Plus size={20} />
-            Create Circle
-          </Button>
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-64">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search study circles..."
+                className="w-full pl-10 pr-8 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            <Button 
+              onClick={() => setIsCreateModalOpen(true)}
+              className="bg-[#1E293B] text-white rounded-xl px-6 h-11 font-bold flex items-center gap-2 hover:bg-black shadow-lg transition-all"
+            >
+              <Plus size={18} />
+              Create Circle
+            </Button>
+          </div>
         </header>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -159,8 +193,8 @@ export default function CirclesPage() {
             <div className="col-span-2 flex justify-center py-20">
               <Loader2 className="animate-spin text-slate-300" size={32} />
             </div>
-          ) : circles.length > 0 ? (
-            circles.map((circle) => (
+          ) : filteredCircles.length > 0 ? (
+            filteredCircles.map((circle) => (
               <motion.div
                 whileHover={{ y: -5 }}
                 key={circle.id}

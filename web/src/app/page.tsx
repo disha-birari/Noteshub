@@ -292,15 +292,44 @@ export default function LandingPage() {
               </div>
               
               {[
-                { title: "Product", links: ["Search", "Study Circles", "AI Scan", "Marketplace"] },
-                { title: "Company", links: ["About Us", "Careers", "Blog", "Privacy"] },
-                { title: "Support", links: ["Help Center", "Guidelines", "Terms"] }
+                {
+                  title: "Product",
+                  links: [
+                    { label: "Search Notes", href: user ? "/dashboard/library?tab=browse" : "/auth" },
+                    { label: "Study Circles", href: user ? "/dashboard/circles" : "/auth" },
+                    { label: "AI Studio", href: user ? "/dashboard/ai-tools" : "/auth" },
+                    { label: "Voice Assistant", href: user ? "/dashboard/voice" : "/auth" },
+                  ],
+                },
+                {
+                  title: "Workspace",
+                  links: [
+                    { label: "Dashboard", href: user ? "/dashboard" : "/auth" },
+                    { label: "My Library", href: user ? "/dashboard/library" : "/auth" },
+                    { label: "Study Planner", href: user ? "/dashboard/planner" : "/auth" },
+                  ],
+                },
+                {
+                  title: "Tools",
+                  links: [
+                    { label: "AI Assistant", href: user ? "/dashboard/ai" : "/auth" },
+                    { label: "Focus Space", href: user ? "/dashboard/focus" : "/auth" },
+                    { label: "Settings", href: user ? "/dashboard/settings" : "/auth" },
+                  ],
+                },
               ].map((group, i) => (
                 <div key={i} className="flex flex-col gap-6">
                    <h5 className="font-bold text-[#1E293B] text-base">{group.title}</h5>
                    <div className="flex flex-col gap-4">
                       {group.links.map((link) => (
-                        <a key={link} href="#" className="text-sm font-medium text-[#64748B] hover:text-[#1E293B] transition-colors">{link}</a>
+                        <button
+                          key={link.label}
+                          type="button"
+                          onClick={() => router.push(link.href)}
+                          className="text-sm font-medium text-[#64748B] hover:text-[#1E293B] transition-colors text-left cursor-pointer"
+                        >
+                          {link.label}
+                        </button>
                       ))}
                    </div>
                 </div>
