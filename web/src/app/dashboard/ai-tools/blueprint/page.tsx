@@ -10,7 +10,6 @@ import {
   addDoc, 
   onSnapshot, 
   query, 
-  where, 
   orderBy,
   serverTimestamp
 } from 'firebase/firestore';
@@ -126,14 +125,11 @@ function BlueprintContent() {
     }
   }, [mounted, loading, user, router]);
 
-  // Fetch Library Notes for Selection
+  // Fetch Library & Shared Semester Notes for Selection
   useEffect(() => {
     if (!user || !mounted) return;
 
-    const q = query(
-      collection(db, 'notes'),
-      where('uploadedBy', '==', user.uid)
-    );
+    const q = query(collection(db, 'notes'));
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const allNotes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<BlueprintNote, 'id'>) }));

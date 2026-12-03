@@ -14,6 +14,7 @@ export const uploadFile = async (
     title: string; 
     branch: string; 
     semester: string; 
+    year?: string;
     userId: string;
     subject?: string;
     description?: string;
@@ -64,6 +65,7 @@ export const uploadFile = async (
       .getPublicUrl(filePath);
 
     // 7. Save metadata to Firestore using the utility
+    const computedYear = metadata.year || Math.ceil(Math.max(1, Number(metadata.semester) || 1) / 2).toString();
     const docId = await saveNoteToFirestore(
       metadata.title,
       metadata.subject || 'General',
@@ -72,6 +74,7 @@ export const uploadFile = async (
       {
         branch: metadata.branch,
         semester: metadata.semester,
+        year: computedYear,
         description: metadata.description,
         fileName: file.name,
         fileType: file.type,

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Upload, FileText, Check, AlertCircle, Loader2, Sparkles } from 'lucide-react';
 import { uploadFile } from '@/lib/storage';
@@ -17,20 +17,36 @@ interface UploadNoteModalProps {
   onUploadSuccess: () => void;
 }
 
+const BRANCH_CHOICES = [
+  { id: 'all', label: 'All Branches (Common)' },
+  { id: 'cse', label: 'CSE / IT' },
+  { id: 'ee', label: 'Electrical (EE)' },
+  { id: 'me', label: 'Mechanical (ME)' },
+  { id: 'civil', label: 'Civil' },
+  { id: 'chemical', label: 'Chemical' },
+];
+
 const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user, userData, onUploadSuccess }) => {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState('');
+  const [branch, setBranch] = useState(userData?.branch || 'cse');
+  const [semester, setSemester] = useState(userData?.semester || '1');
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [errorMsg, setErrorMsg] = useState('');
   const mounted = useMounted();
+
+  useEffect(() => {
+    if (userData?.branch) setBranch(userData.branch.toLowerCase());
+    if (userData?.semester) setSemester(userData.semester.toString());
+  }, [userData?.branch, userData?.semester]);
 
   if (!mounted) return null;
 
-  // Multimodal AI OCR Content Extraction - Now 100% Client-Side, Free, and Private
   const handleAIExtract = async () => {
     if (!file) return;
 
@@ -63,8 +79,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
       setFile(e.target.files[0]);
       setShowPreview(false);
       setDescription('');
-      
-      // Auto-extract note titles if empty
+
       const nameWithoutExt = e.target.files[0].name.replace(/\.[^/.]+$/, "");
       if (!title) setTitle(nameWithoutExt);
     }
@@ -76,31 +91,34 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
 
     setLoading(true);
     setStatus('idle');
+    setErrorMsg('');
 
     try {
+      const year = Math.ceil(Math.max(1, Number(semester) || 1) / 2).toString();
       await uploadFile(file, {
         title,
         subject,
         description,
-        branch: userData?.branch || 'general',
-        semester: userData?.semester || '1',
+        branch: branch || 'all',
+        semester: semester || '1',
+        year,
         userId: user.uid,
       });
-      
+
       setStatus('success');
       setTimeout(() => {
         onUploadSuccess();
         onClose();
-        // Reset form
         setFile(null);
         setTitle('');
         setSubject('');
         setDescription('');
         setShowPreview(false);
         setStatus('idle');
-      }, 2000);
-    } catch (error) {
+      }, 1500);
+    } catch (error: unknown) {
       console.error('Upload failed:', error);
+      setErrorMsg(error instanceof Error ? error.message : 'Failed to upload note. Check Supabase storage and Firestore rules.');
       setStatus('error');
     } finally {
       setLoading(false);
@@ -132,10 +150,10 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
                   </div>
                   <div>
                     <h2 className="text-xl font-bold text-slate-900">Upload New Note</h2>
-                    <p className="text-xs text-slate-500 font-medium">Add to your {userData?.branch?.toUpperCase() || 'General'} library</p>
+                    <p className="text-xs text-slate-500 font-medium">Available across devices via Cloud Storage</p>
                   </div>
                 </div>
-                <button 
+                <button
                   onClick={onClose}
                   className="w-10 h-10 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-900 transition-colors cursor-pointer"
                 >
@@ -143,7 +161,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
                 </button>
               </div>
 
-              <form onSubmit={handleSubmit} className="space-y-5">
+              <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-2">
                   <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">Note Title</label>
                   <input
@@ -152,7 +170,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="e.g. Data Structures - Unit 1"
-                    className="w-full px-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:border-indigo-500 transition-all font-semibold text-xs"
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-indigo-500 transition-all font-semibold text-xs"
                   />
                 </div>
 
@@ -164,8 +182,35 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
                     placeholder="e.g. Mathematics II"
-                    className="w-full px-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:border-indigo-500 transition-all font-semibold text-xs"
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-indigo-500 transition-all font-semibold text-xs"
                   />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">Branch</label>
+                    <select
+                      value={branch}
+                      onChange={(e) => setBranch(e.target.value)}
+                      className="w-full px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-indigo-500 transition-all font-semibold text-xs"
+                    >
+                      {BRANCH_CHOICES.map((b) => (
+                        <option key={b.id} value={b.id}>{b.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">Semester</label>
+                    <select
+                      value={semester}
+                      onChange={(e) => setSemester(e.target.value)}
+                      className="w-full px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:border-indigo-500 transition-all font-semibold text-xs"
+                    >
+                      {['1', '2', '3', '4', '5', '6', '7', '8'].map((s) => (
+                        <option key={s} value={s}>Semester {s}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -194,14 +239,13 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
                         </div>
                         <div className="text-center">
                           <p className="font-bold text-slate-700 text-xs">Click or drag to upload</p>
-                          <p className="text-[10px] text-slate-400 font-semibold uppercase mt-1">Supports PDF, PNG, JPG (up to 10MB)</p>
+                          <p className="text-[10px] text-slate-400 font-semibold uppercase mt-1">Supports PDF, PNG, JPG (up to 25MB)</p>
                         </div>
                       </>
                     )}
                   </div>
                 </div>
 
-                {/* AI MULTIMODAL OCR CONTAINER */}
                 {file && (
                   <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-4">
                     <div className="flex justify-between items-center">
@@ -227,7 +271,6 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
                       </button>
                     </div>
 
-                    {/* Collapsible preview textarea */}
                     {(showPreview || description) && (
                       <motion.div
                         initial={{ opacity: 0, height: 0 }}
@@ -243,15 +286,12 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
                           placeholder="AI Grounding study text compiled by OCR..."
                           className="w-full h-32 p-3 bg-white border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-semibold text-xs text-slate-600 resize-none leading-relaxed shadow-inner"
                         />
-                        <p className="text-[9px] text-slate-400 font-semibold leading-relaxed">
-                          Review and adjust the text. AI Summarizers, quizzes, and workspaces use this grounded metadata directly for scoring.
-                        </p>
                       </motion.div>
                     )}
                   </div>
                 )}
 
-                <div className="pt-4">
+                <div className="pt-2">
                   <Button
                     type="submit"
                     disabled={loading || !file || !title || !subject}
@@ -277,13 +317,13 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({ isOpen, onClose, user
                 </div>
 
                 {status === 'error' && (
-                  <motion.div 
+                  <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     className="flex items-center gap-2 p-4 bg-red-50 text-red-600 rounded-xl text-xs font-semibold border border-red-100"
                   >
-                    <AlertCircle size={18} />
-                    Failed to save notes assets. Check storage bucket boundaries.
+                    <AlertCircle size={18} className="shrink-0" />
+                    <span>{errorMsg || 'Failed to save notes assets.'}</span>
                   </motion.div>
                 )}
               </form>
