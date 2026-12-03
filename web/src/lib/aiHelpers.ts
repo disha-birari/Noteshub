@@ -333,6 +333,36 @@ Return ONLY a JSON array of objects with the exact schema:
     };
   }
 
+  if (type === 'voice-react') {
+    if (!text?.trim()) throw new Error('Lecture transcript is required for ReAct analysis.');
+    const todayIso = new Date().toISOString().split('T')[0];
+    return {
+      prompt: `Analyze this lecture transcript for a university student (today is ${todayIso}, subject hint: "${subject || 'General'}").
+Extract key academic concepts, deadlines/assignments/exams (convert relative dates like "tomorrow" or "next Monday" into YYYY-MM-DD based on today ${todayIso}), and up to 2 technical concepts that were mentioned briefly and would benefit from extra reference definitions.
+
+Return ONLY a valid JSON object with this exact schema:
+{
+  "summary": "Structured Markdown summary with ### Key Topics and bullet points covering the lecture cleanly",
+  "subject": "Detected academic subject name",
+  "actionItems": [
+    {
+      "title": "Specific assignment, homework, quiz, or exam title",
+      "subject": "Subject name",
+      "dueDate": "YYYY-MM-DD",
+      "type": "homework"
+    }
+  ],
+  "missingConcepts": ["Term 1", "Term 2"]
+}
+
+Lecture Transcript:
+${text.slice(0, 12000)}`,
+      systemPrompt: 'You are a precise academic ReAct planner that extracts structured lecture summaries, deadlines, and concepts strictly in valid JSON.',
+      jsonMode: true,
+      expectArray: false,
+    };
+  }
+
   throw new Error(`Unsupported generation type: ${type}`);
 }
 

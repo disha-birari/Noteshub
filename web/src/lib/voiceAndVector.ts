@@ -14,6 +14,7 @@ export interface NoteVectorChunk {
   subject: string;
   text: string;
   embedding: number[];
+  embeddingModel?: string;
 }
 
 export interface VectorSearchMatch {
@@ -25,9 +26,11 @@ export interface VectorSearchMatch {
 
 const getGroqKey = () => process.env.NEXT_PUBLIC_GROQ_API_KEY || '';
 const getGeminiKey = () => process.env.NEXT_PUBLIC_GEMINI_API_KEY || '';
+const getOpenRouterKey = () => process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || '';
 
 /**
- * Transcribes recorded or uploaded lecture audio using Groq Whisper ASR (whisper-large-v3-turbo).
+ * Transcribes recorded or uploaded lecture audio using Groq Whisper ASR
+ * (cascading from whisper-large-v3-turbo to whisper-large-v3).
  */
 export async function transcribeLectureAudio(audio: Blob | File): Promise<string> {
   const apiKey = getGroqKey();
@@ -41,71 +44,164 @@ export async function transcribeLectureAudio(audio: Blob | File): Promise<string
     throw new Error('Audio file exceeds the 25MB Whisper limit.');
   }
 
-  const fileName = audio instanceof File ? audio.name : `lecture_${Date.now()}.webm`;
-  const formData = new FormData();
-  formData.append('file', audio, fileName);
-  formData.append('model', 'whisper-large-v3-turbo');
-  formData.append('response_format', 'json');
+  const extFromType = audio.type.includes('mp4')
+    ? 'mp4'
+    : audio.type.includes('ogg')
+    ? 'ogg'
+    : audio.type.includes('wav')
+    ? 'wav'
+    : audio.type.includes('mpeg') || audio.type.includes('mp3')
+    ? 'mp3'
+    : 'webm';
+  const fileName = audio instanceof File ? audio.name : `lecture_${Date.now()}.${extFromType}`;
 
-  const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: formData,
-  });
+  const models = ['whisper-large-v3-turbo', 'whisper-large-v3'];
+  let lastError = 'Whisper ASR failed.';
 
-  if (!response.ok) {
-    const errData = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
-    throw new Error(
-      errData.error?.message || `Whisper ASR returned status ${response.status}`
-    );
+  for (const model of models) {
+    const formData = new FormData();
+    formData.append('file', audio, fileName);
+    formData.append('model', model);
+    formData.append('response_format', 'json');
+
+    const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: formData,
+    });
+
+    if (!response.ok) {
+      const errData = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
+      lastError = errData.error?.message || `Whisper ASR (${model}) returned status ${response.status}`;
+      continue;
+    }
+
+    const data = (await response.json()) as { text?: string };
+    const transcript = data.text?.trim();
+    if (transcript) {
+      return transcript;
+    }
+    lastError = 'Whisper ASR returned an empty transcript (no speech detected).';
   }
 
-  const data = (await response.json()) as { text?: string };
-  const transcript = data.text?.trim();
-  if (!transcript) {
-    throw new Error('Whisper ASR returned an empty transcript.');
-  }
-  return transcript;
+  throw new Error(lastError);
 }
 
 /**
- * Generates a dense semantic embedding vector using Gemini text-embedding-004.
+ * Deterministic L2-normalized local word + character trigram embedding fallback (256-dim)
+ * used only when external neural embedding providers are unavailable.
  */
-export async function embedText(text: string): Promise<number[]> {
-  const apiKey = getGeminiKey();
-  if (!apiKey) {
-    throw new Error('Gemini API key is not configured for embeddings.');
-  }
+function buildLocalHashEmbedding(text: string, dims: number = 256): number[] {
+  const vec = new Float32Array(dims);
+  const tokens = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key=${apiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'models/text-embedding-004',
-        content: {
-          parts: [{ text: text.slice(0, 8000) }],
-        },
-      }),
+  const hashToken = (str: string, seed: number) => {
+    let h = seed >>> 0;
+    for (let i = 0; i < str.length; i++) {
+      h = Math.imul(h ^ str.charCodeAt(i), 16777619);
     }
-  );
+    return h >>> 0;
+  };
 
-  if (!response.ok) {
-    const errData = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
-    throw new Error(
-      errData.error?.message || `Embedding API returned status ${response.status}`
-    );
+  for (const word of tokens) {
+    const idx = hashToken(word, 2166136261) % dims;
+    const sign = (hashToken(word, 123456789) & 1) === 0 ? 1 : -1;
+    vec[idx] += 2 * sign;
+
+    for (let i = 0; i <= word.length - 3; i++) {
+      const tri = word.slice(i, i + 3);
+      const tIdx = hashToken(tri, 987654321) % dims;
+      vec[tIdx] += 1;
+    }
   }
 
-  const data = (await response.json()) as { embedding?: { values?: number[] } };
-  const values = data.embedding?.values;
-  if (!values || values.length === 0) {
-    throw new Error('Embedding API returned an empty vector.');
+  let norm = 0;
+  for (let i = 0; i < dims; i++) norm += vec[i] * vec[i];
+  const mag = Math.sqrt(norm) || 1;
+  return Array.from(vec, (v) => Number((v / mag).toFixed(6)));
+}
+
+export interface EmbeddingResult {
+  values: number[];
+  model: string;
+}
+
+/**
+ * Generates a semantic embedding vector via OpenRouter (openai/text-embedding-3-small),
+ * falling back to Gemini (gemini-embedding-001) or deterministic local hashing.
+ */
+export async function embedTextWithModel(text: string): Promise<EmbeddingResult> {
+  const input = text.slice(0, 8000);
+  const openRouterKey = getOpenRouterKey();
+
+  if (openRouterKey) {
+    try {
+      const response = await fetch('https://openrouter.ai/api/v1/embeddings', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${openRouterKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'openai/text-embedding-3-small',
+          input,
+        }),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as {
+          data?: { embedding?: number[] }[];
+        };
+        const values = data.data?.[0]?.embedding;
+        if (Array.isArray(values) && values.length > 0) {
+          return { values, model: 'openrouter/text-embedding-3-small' };
+        }
+      }
+    } catch {
+      // Fall through to Gemini / local fallback
+    }
   }
-  return values;
+
+  const geminiKey = getGeminiKey();
+  if (geminiKey) {
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key=${geminiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'models/gemini-embedding-001',
+            content: { parts: [{ text: input }] },
+          }),
+        }
+      );
+      if (response.ok) {
+        const data = (await response.json()) as { embedding?: { values?: number[] } };
+        const values = data.embedding?.values;
+        if (Array.isArray(values) && values.length > 0) {
+          return { values, model: 'gemini/gemini-embedding-001' };
+        }
+      }
+    } catch {
+      // Fall through to local semantic hash fallback
+    }
+  }
+
+  return {
+    values: buildLocalHashEmbedding(input),
+    model: 'local-hash-256',
+  };
+}
+
+export async function embedText(text: string): Promise<number[]> {
+  const res = await embedTextWithModel(text);
+  return res.values;
 }
 
 export function cosineSimilarity(a: number[], b: number[]): number {
@@ -147,7 +243,7 @@ export async function vectorizeAndSaveNote(
 
   for (let i = 0; i < chunks.length; i++) {
     try {
-      const embedding = await embedText(chunks[i]);
+      const { values: embedding, model } = await embedTextWithModel(chunks[i]);
       const chunkId = `${noteId}_chunk_${i}`;
       await setDoc(doc(db, 'users', userId, 'noteVectors', chunkId), {
         noteId,
@@ -155,6 +251,7 @@ export async function vectorizeAndSaveNote(
         subject,
         text: chunks[i],
         embedding,
+        embeddingModel: model,
         createdAt: serverTimestamp(),
       });
       savedCount++;
@@ -167,23 +264,27 @@ export async function vectorizeAndSaveNote(
 }
 
 /**
- * Searches the user's vectorized notes in Firestore using semantic cosine similarity.
+ * Searches the user's vectorized notes in Firestore using semantic cosine similarity
+ * (matching same embedding vector dimension/space).
  */
 export async function searchUserNoteVectors(
   userId: string,
   queryText: string,
-  topK: number = 3
+  topK: number = 3,
+  excludeNoteId?: string
 ): Promise<VectorSearchMatch[]> {
   try {
-    const queryEmbedding = await embedText(queryText);
+    const { values: queryEmbedding } = await embedTextWithModel(queryText);
     const snap = await getDocs(collection(db, 'users', userId, 'noteVectors'));
     const scored: VectorSearchMatch[] = [];
 
     snap.docs.forEach((d) => {
       const data = d.data() as Partial<NoteVectorChunk>;
+      if (excludeNoteId && data.noteId === excludeNoteId) return;
       if (!Array.isArray(data.embedding) || !data.text) return;
+      if (data.embedding.length !== queryEmbedding.length) return;
       const similarity = cosineSimilarity(queryEmbedding, data.embedding);
-      if (similarity >= 0.35) {
+      if (similarity >= 0.28) {
         scored.push({
           title: data.title || 'Saved Note',
           subject: data.subject || 'General',
