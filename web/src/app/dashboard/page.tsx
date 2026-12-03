@@ -33,7 +33,7 @@ import UploadNoteModal from '@/components/UploadNoteModal';
 import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, collection, query, where, onSnapshot } from 'firebase/firestore';
-import { incrementView, toggleLike, toggleBookmark } from '@/lib/engagement';
+import { incrementView, subscribeLikedNotes, toggleLike, toggleBookmark } from '@/lib/engagement';
 import { openSafeExternalUrl } from '@/lib/noteUtils';
 import { 
   getCurriculumProgress, 
@@ -85,6 +85,12 @@ export default function DashboardPage() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [expandedSubject, setExpandedSubject] = useState<string | null>(null);
   const [streak, setStreak] = useState<number>(1);
+  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!user) return;
+    return subscribeLikedNotes(user.uid, setLikedIds);
+  }, [user]);
 
   useEffect(() => {
     if (mounted && !loading && !user) {
@@ -615,8 +621,12 @@ export default function DashboardPage() {
                             <Eye size={14} /> View Note
                           </button>
                           <button 
-                            onClick={() => toggleLike(note.id)}
-                            className="w-10 h-10 border border-[#E2E8F0] rounded-lg flex items-center justify-center text-[#64748B] hover:bg-red-50 hover:text-red-500 transition-all cursor-pointer"
+                            onClick={() => void toggleLike(note.id, user.uid)}
+                            className={`w-10 h-10 border rounded-lg flex items-center justify-center transition-all cursor-pointer ${
+                              likedIds.has(note.id)
+                                ? 'border-indigo-300 bg-indigo-50 text-indigo-600'
+                                : 'border-[#E2E8F0] text-[#64748B] hover:bg-red-50 hover:text-red-500'
+                            }`}
                           >
                             <ThumbsUp size={16} />
                           </button>

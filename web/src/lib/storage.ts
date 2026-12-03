@@ -20,6 +20,8 @@ export const uploadFile = async (
     branch: string;
     semester: string;
     year?: string;
+    university?: string;
+    category?: string;
     userId: string;
     subject?: string;
     description?: string;
@@ -36,6 +38,8 @@ export const uploadFile = async (
       subject: metadata.subject || 'General',
       branch: metadata.branch,
       semester: metadata.semester,
+      university: metadata.university,
+      category: metadata.category,
     });
 
     // 2. Compute SHA-256 content hash and verify no duplicate exists in Firestore
@@ -88,6 +92,8 @@ export const uploadFile = async (
         branch: validated.branch,
         semester: validated.semester,
         year: computedYear,
+        university: validated.university,
+        category: validated.category,
         description: metadata.description,
         fileName: file.name,
         fileType: validated.mimeType,

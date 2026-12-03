@@ -6,6 +6,8 @@ export interface NoteExtraMetadata {
   branch?: string;
   semester?: string;
   year?: string;
+  university?: string;
+  category?: string;
   description?: string;
   fileName?: string;
   fileType?: string;

@@ -12,6 +12,7 @@ import { deleteNoteCompletely, uploadFile } from '@/lib/storage';
 import { extractTextFromPDF } from '@/lib/pdfParser';
 import { extractTextFromImage } from '@/lib/tesseractParser';
 import {
+  ALLOWED_CATEGORIES,
   buildNoteDuplicateKey,
   computeFileHash,
   formatSubjectLabel,
@@ -39,6 +40,7 @@ interface QueuedFile {
   contentHash: string;
   title: string;
   subject: string;
+  category: string;
   status: 'pending' | 'uploading' | 'done' | 'error' | 'duplicate';
   error?: string;
 }
@@ -67,6 +69,8 @@ export default function AdminUploadPage() {
   const [branch, setBranch] = useState('cse');
   const [semester, setSemester] = useState('1');
   const [defaultSubject, setDefaultSubject] = useState('');
+  const [university, setUniversity] = useState('');
+  const [defaultCategory, setDefaultCategory] = useState<string>('Lecture notes');
   const [autoExtractText, setAutoExtractText] = useState(true);
   const [queue, setQueue] = useState<QueuedFile[]>([]);
   const [uploadingAll, setUploadingAll] = useState(false);
@@ -165,6 +169,7 @@ export default function AdminUploadPage() {
         contentHash,
         title: baseTitle,
         subject: subjectValue,
+        category: defaultCategory,
         status,
         error,
       });
@@ -211,6 +216,8 @@ export default function AdminUploadPage() {
           subject: resolvedSubject,
           branch,
           semester,
+          university: university || undefined,
+          category: item.category,
         });
       } catch (validationErr: unknown) {
         updateQueueItem(item.id, {
@@ -244,6 +251,8 @@ export default function AdminUploadPage() {
           branch,
           semester,
           year,
+          university: university || undefined,
+          category: item.category,
           description: extractedDescription || undefined,
           userId: user.uid,
         });
@@ -348,6 +357,36 @@ export default function AdminUploadPage() {
             </div>
           </div>
 
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">
+                University (Optional)
+              </label>
+              <input
+                type="text"
+                value={university}
+                onChange={(e) => setUniversity(e.target.value)}
+                placeholder="e.g. SPPU, Mumbai University"
+                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-sm outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">
+                Default Category*
+              </label>
+              <select
+                value={defaultCategory}
+                onChange={(e) => setDefaultCategory(e.target.value)}
+                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-sm outline-none focus:border-indigo-500"
+              >
+                {ALLOWED_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <label className="flex items-center gap-2.5 text-xs font-bold text-slate-600 cursor-pointer w-fit">
             <input
               type="checkbox"
@@ -443,8 +482,18 @@ export default function AdminUploadPage() {
                         disabled={item.status === 'uploading' || item.status === 'done'}
                         onChange={(e) => updateQueueItem(item.id, { subject: e.target.value, status: item.status === 'duplicate' ? 'pending' : item.status })}
                         placeholder="Subject"
-                        className="md:w-48 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                        className="md:w-44 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
                       />
+                      <select
+                        value={item.category}
+                        disabled={item.status === 'uploading' || item.status === 'done'}
+                        onChange={(e) => updateQueueItem(item.id, { category: e.target.value })}
+                        className="md:w-36 px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                      >
+                        {ALLOWED_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                      </select>
                       <div className="flex items-center justify-between md:justify-end gap-2 shrink-0">
                         {item.status === 'pending' && !duplicateInCloud && (
                           <span className="text-[10px] font-black text-slate-400 uppercase px-2 py-1 bg-slate-100 rounded-lg">Ready</span>

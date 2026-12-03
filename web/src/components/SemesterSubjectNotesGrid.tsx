@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Bookmark,
@@ -8,11 +8,14 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   ExternalLink,
+  Eye,
   FileText,
   FolderOpen,
   Search,
   Sparkles,
+  ThumbsUp,
   Trash2,
 } from 'lucide-react';
 import {
@@ -21,6 +24,12 @@ import {
   normalizeSubjectKey,
   openSafeExternalUrl,
 } from '@/lib/noteUtils';
+import {
+  incrementDownload,
+  incrementView,
+  subscribeLikedNotes,
+  toggleLike,
+} from '@/lib/engagement';
 
 interface SemesterSubjectNotesGridProps<T extends GroupableNote> {
   notes: T[];
@@ -55,6 +64,12 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [collapsedSubjects, setCollapsedSubjects] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!currentUserId) return;
+    return subscribeLikedNotes(currentUserId, setLikedIds);
+  }, [currentUserId]);
 
   const branchFilteredNotes = useMemo(() => {
     return notes.filter((note) => {
@@ -261,94 +276,151 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
 
                       {!isCollapsed && (
                         <div className="divide-y divide-slate-100">
-                          {subGroup.notes.map((note) => (
-                            <div
-                              key={note.id}
-                              className="p-4 lg:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/40 transition-colors"
-                            >
-                              <div className="flex items-center gap-3 min-w-0">
-                                <div className="w-9 h-9 bg-slate-100 text-slate-500 rounded-lg flex items-center justify-center shrink-0">
-                                  <FileText size={18} />
-                                </div>
-                                <div className="min-w-0">
-                                  <p className="text-sm font-bold text-[#1E293B] truncate">
-                                    {note.title}
-                                  </p>
-                                  <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold text-slate-400 uppercase mt-0.5">
-                                    <span className="text-indigo-600">
-                                      {note.branch?.toUpperCase() || 'ALL'}
-                                    </span>
-                                    {note.fileName && (
-                                      <>
-                                        <span className="w-1 h-1 bg-slate-300 rounded-full" />
-                                        <span className="truncate max-w-[180px] lowercase font-medium">
-                                          {note.fileName}
-                                        </span>
-                                      </>
-                                    )}
+                          {subGroup.notes.map((note) => {
+                            const isLiked = likedIds.has(note.id);
+                            return (
+                              <div
+                                key={note.id}
+                                className="p-4 lg:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/40 transition-colors"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="w-9 h-9 bg-slate-100 text-slate-500 rounded-lg flex items-center justify-center shrink-0">
+                                    <FileText size={18} />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-bold text-[#1E293B] truncate">
+                                      {note.title}
+                                    </p>
+                                    <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold text-slate-400 uppercase mt-0.5">
+                                      <span className="text-indigo-600">
+                                        {note.branch?.toUpperCase() || 'ALL'}
+                                      </span>
+                                      {note.category && (
+                                        <>
+                                          <span className="w-1 h-1 bg-slate-300 rounded-full" />
+                                          <span className="text-slate-600">{note.category}</span>
+                                        </>
+                                      )}
+                                      {note.university && (
+                                        <>
+                                          <span className="w-1 h-1 bg-slate-300 rounded-full" />
+                                          <span>{note.university}</span>
+                                        </>
+                                      )}
+                                      {note.fileName && (
+                                        <>
+                                          <span className="w-1 h-1 bg-slate-300 rounded-full" />
+                                          <span className="truncate max-w-[160px] lowercase font-medium">
+                                            {note.fileName}
+                                          </span>
+                                        </>
+                                      )}
+                                    </div>
+                                    {/* Public Engagement Counts: Views, Likes, Downloads */}
+                                    <div className="flex flex-wrap items-center gap-3.5 mt-1.5 text-[11px] font-bold text-slate-500">
+                                      <span className="inline-flex items-center gap-1" title="Views">
+                                        <Eye size={12} className="text-slate-400" /> {note.views || 0}
+                                      </span>
+                                      <span className="inline-flex items-center gap-1" title="Likes">
+                                        <ThumbsUp size={12} className={isLiked ? 'text-indigo-600' : 'text-slate-400'} /> {note.likes || 0}
+                                      </span>
+                                      <span className="inline-flex items-center gap-1 text-blue-600" title="Downloads">
+                                        <Download size={12} /> {note.downloads || 0}
+                                      </span>
+                                    </div>
                                   </div>
                                 </div>
+
+                                <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => void toggleLike(note.id, currentUserId)}
+                                    className={`h-9 px-2.5 border rounded-xl flex items-center gap-1 text-xs font-bold cursor-pointer transition-all ${
+                                      isLiked
+                                        ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                                        : 'border-slate-200 bg-white text-slate-600 hover:bg-rose-50 hover:text-rose-600'
+                                    }`}
+                                    title={isLiked ? 'Unlike note' : 'Like note'}
+                                  >
+                                    <ThumbsUp size={13} />
+                                    <span>{note.likes || 0}</span>
+                                  </button>
+
+                                  {showCopyLink && note.url && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopy(note.id, note.url)}
+                                      className="h-9 px-3 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:text-indigo-600 flex items-center gap-1 cursor-pointer"
+                                      title="Copy public file URL"
+                                    >
+                                      {copiedId === note.id ? (
+                                        <Check size={14} className="text-emerald-600" />
+                                      ) : (
+                                        <Copy size={14} />
+                                      )}
+                                      {copiedId === note.id ? 'Copied' : 'Link'}
+                                    </button>
+                                  )}
+
+                                  {onBookmark && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onBookmark(note)}
+                                      className="h-9 w-9 border border-slate-200 rounded-xl flex items-center justify-center text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 cursor-pointer"
+                                      title="Bookmark note"
+                                    >
+                                      <Bookmark size={14} />
+                                    </button>
+                                  )}
+
+                                  {onOpenAI && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenAI(note)}
+                                      className="h-9 px-3 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Sparkles size={13} /> AI Study
+                                    </button>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void incrementDownload(note.id);
+                                      void incrementView(note.id);
+                                      openSafeExternalUrl(note.url);
+                                    }}
+                                    className="h-9 px-3 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                    title="Download note"
+                                  >
+                                    <Download size={13} /> Download
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void incrementView(note.id);
+                                      openSafeExternalUrl(note.url);
+                                    }}
+                                    className="h-9 px-3.5 bg-[#1E293B] hover:bg-black text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <ExternalLink size={13} /> Open
+                                  </button>
+
+                                  {onDelete && currentUserId && note.uploadedBy === currentUserId && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onDelete(note)}
+                                      className="h-9 w-9 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl flex items-center justify-center cursor-pointer"
+                                      title="Delete note"
+                                    >
+                                      <Trash2 size={15} />
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-
-                              <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                                {showCopyLink && note.url && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopy(note.id, note.url)}
-                                    className="h-9 px-3 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:text-indigo-600 flex items-center gap-1 cursor-pointer"
-                                    title="Copy public file URL"
-                                  >
-                                    {copiedId === note.id ? (
-                                      <Check size={14} className="text-emerald-600" />
-                                    ) : (
-                                      <Copy size={14} />
-                                    )}
-                                    {copiedId === note.id ? 'Copied' : 'Link'}
-                                  </button>
-                                )}
-
-                                {onBookmark && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onBookmark(note)}
-                                    className="h-9 w-9 border border-slate-200 rounded-xl flex items-center justify-center text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 cursor-pointer"
-                                    title="Bookmark note"
-                                  >
-                                    <Bookmark size={14} />
-                                  </button>
-                                )}
-
-                                {onOpenAI && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenAI(note)}
-                                    className="h-9 px-3 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
-                                  >
-                                    <Sparkles size={13} /> AI Study
-                                  </button>
-                                )}
-
-                                <button
-                                  type="button"
-                                  onClick={() => openSafeExternalUrl(note.url)}
-                                  className="h-9 px-3.5 bg-[#1E293B] hover:bg-black text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                                >
-                                  <ExternalLink size={13} /> Open
-                                </button>
-
-                                {onDelete && currentUserId && note.uploadedBy === currentUserId && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onDelete(note)}
-                                    className="h-9 w-9 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl flex items-center justify-center cursor-pointer"
-                                    title="Delete note"
-                                  >
-                                    <Trash2 size={15} />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>

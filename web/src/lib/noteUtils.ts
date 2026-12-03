@@ -2,6 +2,14 @@ import { DEFAULT_CURRICULUM } from './curriculumData';
 
 export const ALLOWED_BRANCHES = ['all', 'cse', 'ee', 'me', 'civil', 'chemical'] as const;
 export const ALLOWED_SEMESTERS = ['1', '2', '3', '4', '5', '6', '7', '8'] as const;
+export const ALLOWED_CATEGORIES = [
+  'Lecture notes',
+  'Tutorial work',
+  'Question bank / PYQs',
+  'Lab manual',
+  'Summary / Cheatsheet',
+  'Assignment',
+] as const;
 export const MAX_NOTE_SIZE_BYTES = 25 * 1024 * 1024; // 25MB
 
 const EXTENSION_MIME_MAP: Record<string, string> = {
@@ -18,12 +26,25 @@ export interface GroupableNote {
   subjectKey?: string;
   branch?: string;
   semester?: string;
+  university?: string;
+  category?: string;
   url?: string;
   fileName?: string;
   fileSize?: number;
   filePath?: string;
   contentHash?: string;
+  views?: number;
+  likes?: number;
+  downloads?: number;
   createdAt?: { seconds?: number } | string;
+}
+
+export function formatFileSize(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '0 KB';
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export interface SubjectNoteGroup<T extends GroupableNote> {
@@ -91,7 +112,18 @@ export function validateNoteUploadInput(input: {
   subject: string;
   branch: string;
   semester: string;
-}): { title: string; subject: string; branch: string; semester: string; fileExt: string; mimeType: string } {
+  university?: string;
+  category?: string;
+}): {
+  title: string;
+  subject: string;
+  branch: string;
+  semester: string;
+  university?: string;
+  category: string;
+  fileExt: string;
+  mimeType: string;
+} {
   const { file } = input;
   if (!file) {
     throw new Error('No file selected.');
@@ -126,7 +158,7 @@ export function validateNoteUploadInput(input: {
 
   const branch = normalizeText(input.branch).toLowerCase() || 'all';
   if (!ALLOWED_BRANCHES.includes(branch as (typeof ALLOWED_BRANCHES)[number])) {
-    throw new Error('Please select a valid engineering branch.');
+    throw new Error('Please select a valid course/branch.');
   }
 
   const semester = normalizeText(input.semester);
@@ -134,11 +166,23 @@ export function validateNoteUploadInput(input: {
     throw new Error('Please select a valid semester (1 to 8).');
   }
 
+  const university = input.university ? normalizeText(input.university) : undefined;
+  if (university && university.length > 150) {
+    throw new Error('University name must be 150 characters or fewer.');
+  }
+
+  const category = normalizeText(input.category || 'Lecture notes');
+  if (!category || category.length > 80) {
+    throw new Error('Please select a valid document category.');
+  }
+
   return {
     title,
     subject,
     branch,
     semester,
+    university,
+    category,
     fileExt,
     mimeType: file.type || mappedMime,
   };
