@@ -38,6 +38,9 @@ export interface GroupableNote {
   textHash?: string;
   visualHash?: string;
   description?: string;
+  status?: 'pending' | 'published' | 'rejected';
+  rejectionReason?: string;
+  uploadedBy?: string;
   views?: number;
   likes?: number;
   downloads?: number;
@@ -365,6 +368,8 @@ export async function checkDuplicateNote(params: {
   semester: string;
   subject: string;
   title: string;
+  userId?: string;
+  isAdmin?: boolean;
   contentHash?: string;
   textHash?: string;
   visualHash?: string;
@@ -373,18 +378,33 @@ export async function checkDuplicateNote(params: {
   fileSize?: number;
 }): Promise<{ isDuplicate: boolean; reason?: string }> {
   const { db } = await import('./firebase');
-  const { collection, getDocs } = await import('firebase/firestore');
+  const { collection, getDocs, query, where } = await import('firebase/firestore');
 
   const normBranch = params.branch.toLowerCase();
   const normSem = params.semester.toString();
   const normSubjectKey = normalizeSubjectKey(params.subject);
   const targetDupKey = buildNoteDuplicateKey(normBranch, normSem, params.subject, params.title);
 
-  // Inspect existing notes globally so identical PDFs / duplicate content cannot bypass via different title or semester
-  const snapshot = await getDocs(collection(db, 'notes'));
+  // Respect Firestore moderation read rules:
+  // - Admins can inspect all notes (pending + published + rejected)
+  // - Students check published notes + their own uploaded pending/rejected notes
+  const existingDocsMap = new Map<string, GroupableNote>();
+  if (params.isAdmin) {
+    const snapshot = await getDocs(collection(db, 'notes'));
+    snapshot.docs.forEach((d) => existingDocsMap.set(d.id, d.data() as GroupableNote));
+  } else {
+    const pubQuery = query(collection(db, 'notes'), where('status', '==', 'published'));
+    const queries = [getDocs(pubQuery)];
+    if (params.userId) {
+      queries.push(getDocs(query(collection(db, 'notes'), where('uploadedBy', '==', params.userId))));
+    }
+    const snapshots = await Promise.all(queries);
+    snapshots.forEach((snap) => {
+      snap.docs.forEach((d) => existingDocsMap.set(d.id, d.data() as GroupableNote));
+    });
+  }
 
-  for (const docSnap of snapshot.docs) {
-    const existing = docSnap.data() as GroupableNote;
+  for (const existing of existingDocsMap.values()) {
     const existingSem = existing.semester?.toString() || '1';
     const existingBranch = (existing.branch || 'general').toLowerCase();
     const label = `"${existing.title || 'Untitled'}" (Sem ${existingSem} · ${existing.subject || 'General'})`;

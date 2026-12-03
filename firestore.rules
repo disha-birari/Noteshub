@@ -74,6 +74,15 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    // Server-verified admin check (custom claim, verified primary admin email, or /admins allowlist doc)
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.admin == true ||
+        (request.auth.token.email_verified == true && request.auth.token.email == 'dishabirari21@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
     // Validate that only the allowed fields are present in the map
     function hasOnlyAllowedFields(data, allowedFields) {
       return data.keys().hasOnly(allowedFields);
@@ -106,7 +115,7 @@ service cloud.firestore {
 
     // Validate note schema
     function isValidNote(data) {
-      return hasOnlyAllowedFields(data, ['title', 'subject', 'subjectKey', 'contentHash', 'textHash', 'visualHash', 'university', 'category', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'views', 'likes', 'downloads', 'qualityScore', 'description', 'fileName', 'fileType', 'fileSize', 'filePath']) &&
+      return hasOnlyAllowedFields(data, ['title', 'subject', 'subjectKey', 'contentHash', 'textHash', 'visualHash', 'university', 'category', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'views', 'likes', 'downloads', 'qualityScore', 'description', 'fileName', 'fileType', 'fileSize', 'filePath', 'status', 'moderatedBy', 'moderatedAt', 'rejectionReason']) &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 150 &&
              data.subject is string && data.subject.size() > 0 && data.subject.size() <= 100 &&
              (!('subjectKey' in data) || (data.subjectKey is string && data.subjectKey.size() <= 120)) &&
@@ -115,7 +124,7 @@ service cloud.firestore {
              (!('visualHash' in data) || (data.visualHash is string && data.visualHash.size() <= 128)) &&
              (!('university' in data) || (data.university is string && data.university.size() <= 150)) &&
              (!('category' in data) || (data.category is string && data.category.size() <= 80)) &&
-             data.url is string && data.url.size() > 0 && data.url.size() <= 1000 &&
+             (!('url' in data) || (data.url is string && data.url.size() <= 1000)) &&
              data.uploadedBy is string && data.uploadedBy.size() > 0 && data.uploadedBy.size() <= 100 &&
              data.createdAt is timestamp &&
              (!('branch' in data) || (data.branch is string && data.branch.size() <= 50)) &&
@@ -126,6 +135,10 @@ service cloud.firestore {
              (!('fileType' in data) || (data.fileType is string && data.fileType.size() <= 100)) &&
              (!('fileSize' in data) || (data.fileSize is number && data.fileSize >= 0)) &&
              (!('filePath' in data) || (data.filePath is string && data.filePath.size() <= 500)) &&
+             (!('status' in data) || data.status in ['pending', 'published', 'rejected']) &&
+             (!('moderatedBy' in data) || (data.moderatedBy is string && data.moderatedBy.size() <= 100)) &&
+             (!('moderatedAt' in data) || data.moderatedAt is timestamp) &&
+             (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 500)) &&
              data.views is number && data.views >= 0 &&
              data.likes is number && data.likes >= 0 &&
              data.downloads is number && data.downloads >= 0 &&
@@ -228,28 +241,50 @@ service cloud.firestore {
       }
     }
 
-    // Notes Collection
+    // Admins Collection (managed exclusively via Console / Admin SDK)
+    match /admins/{adminId} {
+      allow read: if isOwner(adminId) || isAdmin();
+      allow write: if false;
+    }
+
+    // Notes Collection (moderation-enforced: pending notes are private to uploader & admin)
     match /notes/{noteId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && 
-                      request.resource.data.uploadedBy == request.auth.uid && 
-                      isValidNote(request.resource.data);
-                      
+      allow read: if isAuthenticated() && (
+        resource.data.status == 'published' ||
+        resource.data.uploadedBy == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isAuthenticated() &&
+                      request.resource.data.uploadedBy == request.auth.uid &&
+                      isValidNote(request.resource.data) &&
+                      'status' in request.resource.data &&
+                      (isAdmin()
+                        ? request.resource.data.status in ['pending', 'published']
+                        : request.resource.data.status == 'pending');
+
       allow update: if isAuthenticated() && (
-                      // Case 1: Owner updates their note
-                      (resource.data.uploadedBy == request.auth.uid && isValidNote(request.resource.data)) ||
-                      // Case 2: Peer updates engagement stats (views, likes, downloads), locking down all other fields
+                      // Case 1: Admin approves/rejects or updates note
+                      (isAdmin() && isValidNote(request.resource.data)) ||
+                      // Case 2: Uploader updates metadata without self-approving or altering moderation fields
                       (
+                        resource.data.uploadedBy == request.auth.uid &&
+                        isValidNote(request.resource.data) &&
+                        request.resource.data.status == resource.data.status &&
+                        areFieldsUnchanged(['moderatedBy', 'moderatedAt', 'rejectionReason'])
+                      ) ||
+                      // Case 3: Peer updates engagement stats ONLY on published notes, locking down all other fields
+                      (
+                        resource.data.status == 'published' &&
                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'likes', 'downloads']) &&
-                        areFieldsUnchanged(['title', 'subject', 'subjectKey', 'contentHash', 'textHash', 'visualHash', 'university', 'category', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'qualityScore', 'description', 'fileName', 'fileType', 'fileSize', 'filePath']) &&
+                        areFieldsUnchanged(['title', 'subject', 'subjectKey', 'contentHash', 'textHash', 'visualHash', 'university', 'category', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'qualityScore', 'description', 'fileName', 'fileType', 'fileSize', 'filePath', 'status', 'moderatedBy', 'moderatedAt', 'rejectionReason']) &&
                         request.resource.data.views is number && request.resource.data.views >= resource.data.views &&
                         request.resource.data.likes is number && request.resource.data.likes >= 0 &&
                         (request.resource.data.likes == resource.data.likes || request.resource.data.likes == resource.data.likes + 1 || request.resource.data.likes == resource.data.likes - 1) &&
                         request.resource.data.downloads is number && request.resource.data.downloads >= resource.data.downloads
                       )
                     );
-                    
-      allow delete: if isAuthenticated() && resource.data.uploadedBy == request.auth.uid;
+
+      allow delete: if isAuthenticated() && (resource.data.uploadedBy == request.auth.uid || isAdmin());
     }
 
     // Study Circles Collection

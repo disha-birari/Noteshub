@@ -9,8 +9,8 @@ import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
 import UniversitySelect from '@/components/UniversitySelect';
 import { verifyRealUniversity } from '@/lib/universities';
 import { db } from '@/lib/firebase';
-import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
-import { deleteNoteCompletely, uploadFile } from '@/lib/storage';
+import { collection, doc, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { checkIsAdminRole, deleteNoteCompletely, openProtectedNote, uploadFile } from '@/lib/storage';
 import { extractTextFromPDF } from '@/lib/pdfParser';
 import { extractTextFromImage } from '@/lib/tesseractParser';
 import {
@@ -34,6 +34,11 @@ import {
   Sparkles,
   ShieldCheck,
   Layers,
+  Clock,
+  Eye,
+  Check,
+  X,
+  Lock,
 } from 'lucide-react';
 
 interface QueuedFile {
@@ -50,8 +55,10 @@ interface QueuedFile {
 interface CloudNote extends GroupableNote {
   id: string;
   title: string;
-  url: string;
+  url?: string;
   uploadedBy?: string;
+  author?: string;
+  fileName?: string;
 }
 
 const BRANCH_OPTIONS = [
@@ -79,6 +86,12 @@ export default function AdminUploadPage() {
 
   const [allNotes, setAllNotes] = useState<CloudNote[]>([]);
   const [loadingNotes, setLoadingNotes] = useState(true);
+  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
+  const [moderationBusyId, setModerationBusyId] = useState<string | null>(null);
+  const [publishingAll, setPublishingAll] = useState(false);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectionReasonInput, setRejectionReasonInput] = useState('');
+  const [queueFilter, setQueueFilter] = useState<'pending' | 'rejected'>('pending');
 
   useEffect(() => {
     if (mounted && !loading && !user) {
@@ -88,6 +101,27 @@ export default function AdminUploadPage() {
 
   useEffect(() => {
     if (!user || !mounted) return;
+    let active = true;
+    checkIsAdminRole()
+      .then((ok) => {
+        if (active) {
+          setIsAdmin(ok);
+          if (!ok) setLoadingNotes(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setIsAdmin(false);
+          setLoadingNotes(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, mounted]);
+
+  useEffect(() => {
+    if (!user || !mounted || isAdmin !== true) return;
 
     const q = query(collection(db, 'notes'), orderBy('createdAt', 'desc'));
     const unsubscribe = onSnapshot(
@@ -107,7 +141,7 @@ export default function AdminUploadPage() {
     );
 
     return () => unsubscribe();
-  }, [user, mounted]);
+  }, [user, mounted, isAdmin]);
 
   // Combine curriculum subjects + existing Firestore subjects for selected branch/semester
   const subjectSuggestions = useMemo(() => {
@@ -261,6 +295,7 @@ export default function AdminUploadPage() {
           category: item.category,
           description: extractedDescription || undefined,
           userId: user.uid,
+          status: 'published',
         });
 
         updateQueueItem(item.id, { status: 'done' });
@@ -280,11 +315,71 @@ export default function AdminUploadPage() {
       await deleteNoteCompletely(note.id, note.filePath);
     } catch (err) {
       console.error('Failed to delete note:', err);
-      alert('Only the uploader of this note can delete it under Firestore rules.');
+      alert('Failed to delete note. Check your admin permissions and try again.');
     }
   };
 
-  if (!mounted || loading || !user) {
+  const handleApproveNote = async (note: CloudNote) => {
+    if (!user) return;
+    setModerationBusyId(note.id);
+    try {
+      await updateDoc(doc(db, 'notes', note.id), {
+        status: 'published',
+        moderatedBy: user.uid,
+        moderatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      console.error('Failed to approve note:', err);
+      alert('Failed to approve note. Verify admin permissions.');
+    } finally {
+      setModerationBusyId(null);
+    }
+  };
+
+  const handleConfirmRejectNote = async (note: CloudNote) => {
+    if (!user) return;
+    setModerationBusyId(note.id);
+    try {
+      const reason = rejectionReasonInput.trim() || 'Rejected by moderator.';
+      await updateDoc(doc(db, 'notes', note.id), {
+        status: 'rejected',
+        rejectionReason: reason,
+        moderatedBy: user.uid,
+        moderatedAt: serverTimestamp(),
+      });
+      setRejectingId(null);
+      setRejectionReasonInput('');
+    } catch (err) {
+      console.error('Failed to reject note:', err);
+      alert('Failed to reject note.');
+    } finally {
+      setModerationBusyId(null);
+    }
+  };
+
+  const handlePublishAllPending = async () => {
+    if (!user || pendingModerationNotes.length === 0 || publishingAll) return;
+    if (!window.confirm(`Approve and publish all ${pendingModerationNotes.length} pending / legacy notes?`)) return;
+    setPublishingAll(true);
+    try {
+      await Promise.all(
+        pendingModerationNotes.map((note) =>
+          updateDoc(doc(db, 'notes', note.id), {
+            status: 'published',
+            moderatedBy: user.uid,
+            moderatedAt: serverTimestamp(),
+          })
+        )
+      );
+    } catch (err) {
+      console.error('Bulk publish failed:', err);
+      alert('Some notes failed to publish. Please try again.');
+    } finally {
+      setPublishingAll(false);
+    }
+  };
+
+  if (!mounted || loading || !user || isAdmin === null) {
     return (
       <div className="min-h-screen bg-[#F9FAFB] flex items-center justify-center">
         <Loader2 className="animate-spin text-[#1E293B]" size={40} />
@@ -292,6 +387,36 @@ export default function AdminUploadPage() {
     );
   }
 
+  if (!isAdmin) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex">
+        <Sidebar />
+        <main className="flex-1 lg:ml-64 p-6 pt-20 lg:p-12 flex items-center justify-center">
+          <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 shadow-sm p-8 text-center space-y-4">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
+              <Lock size={28} />
+            </div>
+            <h1 className="text-xl font-black text-slate-900">Admin Access Required</h1>
+            <p className="text-sm text-slate-500">
+              Pending notes are private under Firestore and Supabase Storage security rules. Only authorized moderators can access the moderation queue and direct publish controls.
+            </p>
+            <button
+              type="button"
+              onClick={() => router.push('/dashboard')}
+              className="px-5 py-2.5 bg-slate-900 text-white text-xs font-bold rounded-xl hover:bg-black transition-all cursor-pointer"
+            >
+              Back to Dashboard
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const pendingModerationNotes = allNotes.filter((n) => !n.status || n.status === 'pending');
+  const rejectedModerationNotes = allNotes.filter((n) => n.status === 'rejected');
+  const publishedNotes = allNotes.filter((n) => n.status === 'published');
+  const moderationList = queueFilter === 'pending' ? pendingModerationNotes : rejectedModerationNotes;
   const readyCount = queue.filter((q) => q.status === 'pending' || q.status === 'error').length;
 
   return (
@@ -543,12 +668,185 @@ export default function AdminUploadPage() {
           )}
         </section>
 
+        {/* Pending & Legacy Moderation Queue */}
+        <section className="bg-white rounded-3xl border border-slate-100 shadow-sm p-6 lg:p-8 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Clock size={18} className="text-amber-600" />
+                <h2 className="text-lg font-bold text-[#1E293B]">Moderation Queue (Private Notes)</h2>
+              </div>
+              <p className="text-xs text-slate-500">
+                Student uploads and unapproved notes stay hidden in Firestore and private Supabase Storage until approved here.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex p-1 bg-slate-100 rounded-xl border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setQueueFilter('pending')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    queueFilter === 'pending' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  Pending ({pendingModerationNotes.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQueueFilter('rejected')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    queueFilter === 'rejected' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  Rejected ({rejectedModerationNotes.length})
+                </button>
+              </div>
+              {pendingModerationNotes.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handlePublishAllPending()}
+                  disabled={publishingAll}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                >
+                  {publishingAll ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                  Publish All Pending ({pendingModerationNotes.length})
+                </button>
+              )}
+            </div>
+          </div>
+
+          {loadingNotes ? (
+            <div className="flex justify-center py-8">
+              <Loader2 className="animate-spin text-slate-300" size={28} />
+            </div>
+          ) : moderationList.length === 0 ? (
+            <div className="py-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 text-xs font-semibold text-slate-400">
+              {queueFilter === 'pending'
+                ? 'No pending or legacy unapproved notes waiting for moderation.'
+                : 'No rejected notes.'}
+            </div>
+          ) : (
+            <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+              {moderationList.map((note) => {
+                const isBusy = moderationBusyId === note.id;
+                const isRejectingThis = rejectingId === note.id;
+                return (
+                  <div
+                    key={note.id}
+                    className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex flex-col gap-3"
+                  >
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-slate-900 truncate">{note.title}</span>
+                          {!note.status && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-slate-200 text-slate-700">
+                              Legacy (No Status)
+                            </span>
+                          )}
+                          {note.status === 'pending' && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-amber-100 text-amber-800">
+                              Pending Private
+                            </span>
+                          )}
+                          {note.status === 'rejected' && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-rose-100 text-rose-700">
+                              Rejected
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500">
+                          {formatSubjectLabel(note.subject || 'General')} • Sem {note.semester || '1'} • Branch {(note.branch || 'all').toUpperCase()}
+                          {note.author ? ` • By ${note.author}` : ''}
+                        </p>
+                        {note.rejectionReason && (
+                          <p className="text-xs font-semibold text-rose-600">Reason: {note.rejectionReason}</p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void openProtectedNote(note.id, note.url)}
+                          className="px-3 py-1.5 bg-white border border-slate-200 hover:border-indigo-300 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                        >
+                          <Eye size={13} /> Preview Signed URL
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleApproveNote(note)}
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                        >
+                          {isBusy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                          Approve &amp; Publish
+                        </button>
+                        {note.status !== 'rejected' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setRejectingId(isRejectingThis ? null : note.id);
+                              setRejectionReasonInput('');
+                            }}
+                            className="px-3 py-1.5 bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                          >
+                            <X size={13} /> Reject
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleDeleteNote(note)}
+                          className="px-3 py-1.5 bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                        >
+                          <Trash2 size={13} /> Delete
+                        </button>
+                      </div>
+                    </div>
+
+                    {isRejectingThis && (
+                      <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-200">
+                        <input
+                          type="text"
+                          value={rejectionReasonInput}
+                          onChange={(e) => setRejectionReasonInput(e.target.value)}
+                          placeholder="Reason for rejection (visible only to uploader)..."
+                          className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium outline-none focus:border-rose-400"
+                        />
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleConfirmRejectNote(note)}
+                          className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+                        >
+                          Confirm Reject
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectingId(null);
+                            setRejectionReasonInput('');
+                          }}
+                          className="px-3 py-2 bg-white border border-slate-200 text-slate-600 rounded-xl text-xs font-bold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
         {/* Live Semester -> Subject Organized Inventory */}
         <section className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-[#1E293B] flex items-center gap-2">
               <Layers size={18} className="text-indigo-600" />
-              Published Notes Arranged by Semester &amp; Subject
+              Published Notes Arranged by Semester &amp; Subject ({publishedNotes.length})
             </h2>
           </div>
 
@@ -558,7 +856,7 @@ export default function AdminUploadPage() {
             </div>
           ) : (
             <SemesterSubjectNotesGrid
-              notes={allNotes}
+              notes={publishedNotes}
               currentUserId={user.uid}
               showCopyLink
               onOpenAI={(note) => router.push(`/dashboard/ai-tools/workspace?noteId=${note.id}`)}
