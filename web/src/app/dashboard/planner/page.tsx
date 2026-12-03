@@ -6,7 +6,7 @@ import Sidebar from '@/components/Sidebar';
 import { useAuth } from '@/hooks/useAuth';
 import { useMounted } from '@/hooks/useMounted';
 import { db } from '@/lib/firebase';
-import { doc, getDoc, setDoc, collection, onSnapshot, query } from 'firebase/firestore';
+import { doc, setDoc, collection, onSnapshot, query } from 'firebase/firestore';
 import { generateAI } from '@/lib/aiClient';
 import { 
   CalendarRange, 
@@ -67,18 +67,23 @@ export default function PlannerPage() {
     }
   }, [mounted, loading, user, router]);
 
-  // Fetch user data and saved plans
+  // Fetch user data and saved plans in real time
   useEffect(() => {
     if (!user || !mounted) return;
 
-    const fetchUser = async () => {
-      const userDoc = await getDoc(doc(db, 'users', user.uid));
-      if (userDoc.exists()) {
-        setUserData(userDoc.data() as PlannerUserData);
+    const unsubUser = onSnapshot(
+      doc(db, 'users', user.uid),
+      (userDoc) => {
+        if (userDoc.exists()) {
+          setUserData(userDoc.data() as PlannerUserData);
+        }
+        setLoadingUser(false);
+      },
+      (err) => {
+        console.error("Error listening to user profile:", err);
+        setLoadingUser(false);
       }
-      setLoadingUser(false);
-    };
-    fetchUser();
+    );
 
     // Listen to saved plans
     const q = query(collection(db, 'users', user.uid, 'studyPlans'));
@@ -87,16 +92,23 @@ export default function PlannerPage() {
       setSavedPlans(plans);
       if (plans.length > 0) {
         setActivePlan(prev => {
-          if (prev) return prev;
-          setCheckedTasks(plans[0].progress || []);
-          return plans[0];
+          const matched = prev ? plans.find(p => p.id === prev.id) : null;
+          const target = matched || plans[0];
+          setCheckedTasks(target.progress || []);
+          return target;
         });
+      } else {
+        setActivePlan(null);
+        setCheckedTasks([]);
       }
     }, (error) => {
       console.error("Error loading plans:", error);
     });
 
-    return () => unsubscribe();
+    return () => {
+      unsubUser();
+      unsubscribe();
+    };
   }, [user, mounted]);
 
   const handleCreatePlan = async (e: React.FormEvent) => {

@@ -13,7 +13,7 @@ import {
   orderBy,
   serverTimestamp
 } from 'firebase/firestore';
-import { updateUnitProgress, getCachedUserProfile } from '@/lib/curriculumData';
+import { updateUnitProgress, resolveUserProfile } from '@/lib/curriculumData';
 import { generateAI } from '@/lib/aiClient';
 import { useMounted } from '@/hooks/useMounted';
 import { 
@@ -248,8 +248,8 @@ function BlueprintContent() {
           createdAt: serverTimestamp()
         });
         if (subjectId && unitId) {
-          const { branch, semester } = getCachedUserProfile(user.uid);
-          updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'blueprint');
+          const { branch, semester } = await resolveUserProfile(user.uid);
+          await updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'blueprint');
         }
       }
 

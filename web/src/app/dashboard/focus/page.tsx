@@ -6,7 +6,8 @@ import Sidebar from '@/components/Sidebar';
 import { useAuth } from '@/hooks/useAuth';
 import { useMounted } from '@/hooks/useMounted';
 import { db } from '@/lib/firebase';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp, onSnapshot, query, where } from 'firebase/firestore';
+import { updateActivityStats } from '@/lib/curriculumData';
 import { 
   Play, 
   Pause, 
@@ -63,6 +64,26 @@ export default function FocusPage() {
   }, [mounted, loading, user, router]);
 
   useEffect(() => {
+    if (!user) return;
+    const focusQuery = query(
+      collection(db, 'users', user.uid, 'activity'),
+      where('type', '==', 'focus_session')
+    );
+    return onSnapshot(
+      focusQuery,
+      (snapshot) => {
+        const studyCount = snapshot.docs.filter(
+          (d) => (d.data()?.mode || 'study') === 'study'
+        ).length;
+        setCompletedSessions(studyCount);
+      },
+      (err) => {
+        console.error('Error subscribing to focus sessions:', err);
+      }
+    );
+  }, [user]);
+
+  useEffect(() => {
     // Initialize audio elements
     lofiRef.current = new Audio('https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3');
     lofiRef.current.loop = true;
@@ -90,7 +111,9 @@ export default function FocusPage() {
 
   const handleSessionComplete = useCallback(async () => {
     setIsActive(false);
-    setCompletedSessions(prev => prev + 1);
+    if (!user) {
+      setCompletedSessions(prev => prev + 1);
+    }
     
     // Play completion chime
     try {
@@ -110,6 +133,7 @@ export default function FocusPage() {
           durationMinutes: FOCUS_DURATIONS[mode] / 60,
           timestamp: serverTimestamp()
         });
+        await updateActivityStats(user.uid, 'focus');
       } catch (err) {
         console.error("Error saving focus session:", err);
       }

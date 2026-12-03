@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'next/navigation';
 import { db } from '@/lib/firebase';
-import { collection, doc, getDoc, onSnapshot, query } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query } from 'firebase/firestore';
 import Sidebar from '@/components/Sidebar';
 import PDFStudyStudio from '@/components/PDFStudyStudio';
 import UploadNoteModal from '@/components/UploadNoteModal';
@@ -54,17 +54,17 @@ export default function AIToolsPage() {
   useEffect(() => {
     if (!user || !mounted) return;
 
-    const loadProfile = async () => {
-      try {
-        const snap = await getDoc(doc(db, 'users', user.uid));
+    const unsubUser = onSnapshot(
+      doc(db, 'users', user.uid),
+      (snap) => {
         if (snap.exists()) {
           setUserData(snap.data() as { branch?: string; semester?: string });
         }
-      } catch (err) {
-        console.error('Error loading user profile:', err);
+      },
+      (err) => {
+        console.error('Error listening to user profile:', err);
       }
-    };
-    void loadProfile();
+    );
 
     // Fetch all shared & uploaded notes so admin semester notes are available in AI Study Center
     const q = query(collection(db, 'notes'));
@@ -81,7 +81,10 @@ export default function AIToolsPage() {
       setLoadingNotes(false);
     });
 
-    return () => unsubscribe();
+    return () => {
+      unsubUser();
+      unsubscribe();
+    };
   }, [user, mounted]);
 
   const handleLaunchTool = (toolPath: string) => {

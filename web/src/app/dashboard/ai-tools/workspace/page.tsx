@@ -6,7 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
 import { db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
-import { updateUnitProgress, getCachedUserProfile } from '@/lib/curriculumData';
+import { updateUnitProgress, resolveUserProfile } from '@/lib/curriculumData';
 import { generateAI } from '@/lib/aiClient';
 import { useMounted } from '@/hooks/useMounted';
 import { 
@@ -166,8 +166,8 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
       });
       setSummary(String(result));
       if (user && subjectId && unitId) {
-        const { branch, semester } = getCachedUserProfile(user.uid);
-        updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'notes');
+        const { branch, semester } = await resolveUserProfile(user.uid);
+        await updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'notes');
       }
     } catch (error: unknown) {
       console.error("Error generating summary:", error);
@@ -239,8 +239,9 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
       setMasteredIds(prev => [...prev, idx]);
     }
     if (user && subjectId && unitId) {
-      const { branch, semester } = getCachedUserProfile(user.uid);
-      updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'flashcards');
+      void resolveUserProfile(user.uid).then(({ branch, semester }) =>
+        updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'flashcards')
+      );
     }
     handleNextCard();
   };
@@ -251,8 +252,9 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
       setReviewIds(prev => [...prev, idx]);
     }
     if (user && subjectId && unitId) {
-      const { branch, semester } = getCachedUserProfile(user.uid);
-      updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'flashcards');
+      void resolveUserProfile(user.uid).then(({ branch, semester }) =>
+        updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'flashcards')
+      );
     }
     handleNextCard();
   };
@@ -317,8 +319,9 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
     } else {
       setQuizFinished(true);
       if (user && subjectId && unitId) {
-        const { branch, semester } = getCachedUserProfile(user.uid);
-        updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'quiz', quizScore);
+        void resolveUserProfile(user.uid).then(({ branch, semester }) =>
+          updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'quiz', quizScore)
+        );
       }
     }
   };
