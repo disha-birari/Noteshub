@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'next/navigation';
 import { db } from '@/lib/firebase';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { collection, onSnapshot, query } from 'firebase/firestore';
 import Sidebar from '@/components/Sidebar';
 import { 
   Brain, 
@@ -49,17 +49,14 @@ export default function AIToolsPage() {
   useEffect(() => {
     if (!user || !mounted) return;
 
-    // Fetch user's uploaded notes
-    const q = query(
-      collection(db, 'notes'),
-      where('uploadedBy', '==', user.uid)
-    );
+    // Fetch all shared & uploaded notes so admin semester notes are available in AI Study Center
+    const q = query(collection(db, 'notes'));
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const allNotes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<NoteItem, 'id'>) }));
       setNotes(allNotes);
       if (allNotes.length > 0) {
-        setSelectedNoteId(allNotes[0].id);
+        setSelectedNoteId(prev => prev || allNotes[0].id);
       }
       setLoadingNotes(false);
     }, (error) => {

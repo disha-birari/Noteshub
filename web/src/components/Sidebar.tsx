@@ -15,7 +15,8 @@ import {
   X,
   Brain,
   CalendarRange,
-  Timer
+  Timer,
+  ShieldCheck
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { signOut } from 'firebase/auth';
@@ -35,6 +36,7 @@ const Sidebar = () => {
     { name: 'Focus Space', icon: Timer, path: '/dashboard/focus' },
     { name: 'Study Circles', icon: TrendingUp, path: '/dashboard/circles' },
     { name: 'Activity', icon: Clock, path: '/dashboard/activity' },
+    { name: 'Admin Upload', icon: ShieldCheck, path: '/dashboard/admin' },
   ];
 
   const handleSignOut = async () => {

@@ -124,12 +124,12 @@ export default function DashboardPage() {
         }
 
         const notesRef = collection(db, 'notes');
-        const branchLower = (data.branch || '').toLowerCase();
+        const branchLower = (data.branch || 'cse').toLowerCase();
         
-        // ML-Inspired Recommendation Query
+        // ML-Inspired Recommendation Query (includes branch-specific and 'all' shared admin notes)
         const q = query(
           notesRef, 
-          where('branch', '==', branchLower)
+          where('branch', 'in', [branchLower, 'all'])
         );
 
         const unsubscribe = onSnapshot(q, (snapshot) => {

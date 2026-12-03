@@ -35,6 +35,7 @@ interface LibraryNote {
   id: string;
   title?: string;
   subject?: string;
+  branch?: string;
   semester?: string;
   url?: string;
   bookmarkedAt?: { seconds?: number } | string;
@@ -47,11 +48,14 @@ export default function LibraryPage() {
   // Core Page States
   const [userData, setUserData] = useState<LibraryUserData | null>(null);
   const [myNotes, setMyNotes] = useState<LibraryNote[]>([]);
+  const [allNotes, setAllNotes] = useState<LibraryNote[]>([]);
   const [savedNotes, setSavedNotes] = useState<LibraryNote[]>([]);
+  const [semesterFilter, setSemesterFilter] = useState<string>('all');
   
   // Tabs and Loaders
-  const [activeSubTab, setActiveSubTab] = useState<'uploaded' | 'saved'>('uploaded');
+  const [activeSubTab, setActiveSubTab] = useState<'uploaded' | 'browse' | 'saved'>('uploaded');
   const [loadingUploaded, setLoadingUploaded] = useState(true);
+  const [loadingAll, setLoadingAll] = useState(true);
   const [loadingSaved, setLoadingSaved] = useState(true);
   
   const mounted = useMounted();
@@ -100,6 +104,17 @@ export default function LibraryPage() {
       setLoadingUploaded(false);
     });
 
+    // Ingest all shared & semester-wise notes across cloud library
+    const allQuery = collection(db, 'notes');
+    const unsubscribeAll = onSnapshot(allQuery, (snapshot) => {
+      const notes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<LibraryNote, 'id'>) }));
+      setAllNotes(notes);
+      setLoadingAll(false);
+    }, (err) => {
+      console.error("Error loading all notes:", err);
+      setLoadingAll(false);
+    });
+
     // Ingest student's bookmarked saved notes
     const savedQuery = collection(db, 'users', user.uid, 'bookmarks');
     const unsubscribeSaved = onSnapshot(savedQuery, (snapshot) => {
@@ -113,6 +128,7 @@ export default function LibraryPage() {
 
     return () => {
       unsubscribeUploaded();
+      unsubscribeAll();
       unsubscribeSaved();
     };
   }, [user, mounted]);
@@ -245,10 +261,10 @@ export default function LibraryPage() {
         </div>
 
         {/* Tab Selection panel */}
-        <div className="flex gap-6 border-b border-slate-200 mb-6 shrink-0">
+        <div className="flex gap-6 overflow-x-auto border-b border-slate-200 mb-6 shrink-0">
           <button
             onClick={() => setActiveSubTab('uploaded')}
-            className={`pb-3.5 text-xs font-black uppercase tracking-widest relative cursor-pointer transition-all ${
+            className={`pb-3.5 text-xs font-black uppercase tracking-widest relative cursor-pointer transition-all whitespace-nowrap ${
               activeSubTab === 'uploaded' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
             }`}
           >
@@ -258,8 +274,19 @@ export default function LibraryPage() {
             )}
           </button>
           <button
+            onClick={() => setActiveSubTab('browse')}
+            className={`pb-3.5 text-xs font-black uppercase tracking-widest relative cursor-pointer transition-all whitespace-nowrap ${
+              activeSubTab === 'browse' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+            }`}
+          >
+            🌐 All Semester Notes ({allNotes.length})
+            {activeSubTab === 'browse' && (
+              <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+            )}
+          </button>
+          <button
             onClick={() => setActiveSubTab('saved')}
-            className={`pb-3.5 text-xs font-black uppercase tracking-widest relative cursor-pointer transition-all ${
+            className={`pb-3.5 text-xs font-black uppercase tracking-widest relative cursor-pointer transition-all whitespace-nowrap ${
               activeSubTab === 'saved' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
             }`}
           >
@@ -340,7 +367,83 @@ export default function LibraryPage() {
               </motion.div>
             )}
 
-            {/* TAB 2: SAVED BOOKMARKS WITH ACTIVE RECALL */}
+            {/* TAB 2: ALL SEMESTER NOTES */}
+            {activeSubTab === 'browse' && (
+              <motion.div
+                key="browse-panel"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 10 }}
+                className="space-y-4"
+              >
+                <div className="flex flex-wrap gap-1.5">
+                  {['all', '1', '2', '3', '4', '5', '6', '7', '8'].map((sem) => (
+                    <button
+                      key={sem}
+                      onClick={() => setSemesterFilter(sem)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                        semesterFilter === sem
+                          ? 'bg-[#1E293B] text-white'
+                          : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {sem === 'all' ? 'All Semesters' : `Sem ${sem}`}
+                    </button>
+                  ))}
+                </div>
+
+                {loadingAll ? (
+                  <div className="flex justify-center py-12">
+                    <Loader2 className="animate-spin text-slate-300" size={32} />
+                  </div>
+                ) : allNotes.filter(n => semesterFilter === 'all' || n.semester?.toString() === semesterFilter).length > 0 ? (
+                  allNotes
+                    .filter(n => semesterFilter === 'all' || n.semester?.toString() === semesterFilter)
+                    .map((note) => (
+                      <div
+                        key={note.id}
+                        className="bg-white p-4 lg:p-6 rounded-2xl border border-[#F1F5F9] shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:border-indigo-300 transition-all"
+                      >
+                        <div className="flex items-center gap-4 min-w-0">
+                          <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center shrink-0">
+                            <FileText size={22} />
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="text-base font-bold text-[#1E293B] truncate">{note.title}</h3>
+                            <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider">
+                              <span>{note.branch?.toUpperCase() || 'ALL'}</span>
+                              <span className="w-1 h-1 bg-slate-300 rounded-full" />
+                              <span>Sem {note.semester || '1'}</span>
+                              <span className="w-1 h-1 bg-slate-300 rounded-full" />
+                              <span>{note.subject || 'General'}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            onClick={() => router.push(`/dashboard/ai-tools/workspace?noteId=${note.id}`)}
+                            className="h-10 px-3.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 rounded-xl text-xs font-bold cursor-pointer"
+                          >
+                            AI Study
+                          </button>
+                          <button
+                            onClick={() => window.open(note.url, '_blank')}
+                            className="h-10 px-4 bg-[#1E293B] hover:bg-black text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <ExternalLink size={14} /> Open
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                ) : (
+                  <div className="py-16 text-center border-2 border-dashed border-slate-200 rounded-3xl bg-white text-slate-400 text-sm font-bold">
+                    No notes found for this semester yet.
+                  </div>
+                )}
+              </motion.div>
+            )}
+
+            {/* TAB 3: SAVED BOOKMARKS WITH ACTIVE RECALL */}
             {activeSubTab === 'saved' && (
               <motion.div
                 key="saved-panel"

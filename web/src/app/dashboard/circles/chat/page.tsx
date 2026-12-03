@@ -29,7 +29,6 @@ import {
   addDoc, 
   setDoc,
   query, 
-  where,
   orderBy, 
   limit,
   onSnapshot, 
@@ -209,10 +208,7 @@ function CircleChatContent() {
     setIsNoteModalOpen(true);
     setLoadingNotes(true);
     try {
-      const q = query(
-        collection(db, 'notes'),
-        where('uploadedBy', '==', user.uid)
-      );
+      const q = query(collection(db, 'notes'));
       const snapshot = await getDocs(q);
       const notes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<ShareableNote, 'id'>) }));
       setMyNotes(notes);
