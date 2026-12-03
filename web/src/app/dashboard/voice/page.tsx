@@ -9,15 +9,23 @@ import { db } from '@/lib/firebase';
 import { addDoc, collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp } from 'firebase/firestore';
 import StructuredAIResponse from '@/components/StructuredAIResponse';
 import {
-  transcribeLectureAudio,
+  buildLecturePdfFile,
+  searchUserNoteVectors,
+  syncLibraryNotesToVectors,
+  transcribeLectureAudioDetailed,
+  TranscriptSegment,
   vectorizeAndSaveNote,
+  VectorSearchMatch,
 } from '@/lib/voiceAndVector';
 import {
+  buildGoogleCalendarUrl,
   downloadIcsEvent,
   ReActAgentResult,
   ReActStep,
   runVoiceReActAgent,
 } from '@/lib/reactAgent';
+import { checkIsAdminRole, uploadFile } from '@/lib/storage';
+import { formatSubjectLabel } from '@/lib/noteUtils';
 import {
   Mic,
   Square,
@@ -35,6 +43,12 @@ import {
   Trash2,
   History,
   Layers,
+  ChevronDown,
+  ChevronUp,
+  Search,
+  Save,
+  RefreshCw,
+  Clock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -58,13 +72,36 @@ export default function VoiceAssistantPage() {
   const [audioUrl, setAudioUrl] = useState('');
   const [audioNeedsTranscribe, setAudioNeedsTranscribe] = useState(false);
   const [transcript, setTranscript] = useState('');
+  const [segments, setSegments] = useState<TranscriptSegment[]>([]);
+  const [whisperModelUsed, setWhisperModelUsed] = useState('');
+  const [showTimestamps, setShowTimestamps] = useState(false);
 
   const [processingStage, setProcessingStage] = useState<string>('');
   const [error, setError] = useState('');
   const [liveSteps, setLiveSteps] = useState<ReActStep[]>([]);
+  const [traceExpanded, setTraceExpanded] = useState(true);
   const [agentResult, setAgentResult] = useState<ReActAgentResult | null>(null);
   const [vectorsSaved, setVectorsSaved] = useState(0);
+  const [totalVectorChunks, setTotalVectorChunks] = useState(0);
   const [pastTranscripts, setPastTranscripts] = useState<SavedTranscriptItem[]>([]);
+
+  // Library vector sync & semantic search
+  const [syncingLibrary, setSyncingLibrary] = useState(false);
+  const [librarySyncMsg, setLibrarySyncMsg] = useState('');
+  const [vectorQuery, setVectorQuery] = useState('');
+  const [searchingVectors, setSearchingVectors] = useState(false);
+  const [vectorMatches, setVectorMatches] = useState<VectorSearchMatch[] | null>(null);
+
+  // Phase 3: One-click Save Lecture as Note
+  const [saveTitle, setSaveTitle] = useState('');
+  const [saveSubject, setSaveSubject] = useState('');
+  const [saveSemester, setSaveSemester] = useState('1');
+  const [savingNote, setSavingNote] = useState(false);
+  const [savedNoteState, setSavedNoteState] = useState<{
+    docId: string;
+    status: 'pending' | 'published';
+  } | null>(null);
+  const [saveNoteError, setSaveNoteError] = useState('');
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -80,9 +117,16 @@ export default function VoiceAssistantPage() {
     if (!user) return;
     const unsubUser = onSnapshot(doc(db, 'users', user.uid), (snap) => {
       if (snap.exists()) {
-        setUserData(snap.data() as { branch?: string; semester?: string });
+        const data = snap.data() as { branch?: string; semester?: string };
+        setUserData(data);
+        if (data.semester) setSaveSemester(String(data.semester));
       }
     });
+    const unsubVectors = onSnapshot(
+      collection(db, 'users', user.uid, 'noteVectors'),
+      (snap) => setTotalVectorChunks(snap.size),
+      (err) => console.warn('Could not load vector count:', err)
+    );
     const historyQ = query(
       collection(db, 'users', user.uid, 'lectureTranscripts'),
       orderBy('createdAt', 'desc'),
@@ -106,6 +150,7 @@ export default function VoiceAssistantPage() {
     );
     return () => {
       unsubUser();
+      unsubVectors();
       unsubHistory();
     };
   }, [user]);
@@ -139,6 +184,8 @@ export default function VoiceAssistantPage() {
     setAudioUrl(URL.createObjectURL(blob));
     setAudioNeedsTranscribe(true);
     setTranscript('');
+    setSegments([]);
+    setWhisperModelUsed('');
   };
 
   const clearAudio = () => {
@@ -146,6 +193,8 @@ export default function VoiceAssistantPage() {
     setAudioName('');
     setAudioUrl('');
     setAudioNeedsTranscribe(false);
+    setSegments([]);
+    setWhisperModelUsed('');
   };
 
   const startRecording = async () => {
@@ -209,8 +258,11 @@ export default function VoiceAssistantPage() {
     setError('');
     setProcessingStage('Transcribing lecture audio with Whisper ASR...');
     try {
-      const text = await transcribeLectureAudio(audioBlob);
-      setTranscript(text);
+      const res = await transcribeLectureAudioDetailed(audioBlob);
+      setTranscript(res.text);
+      setSegments(res.segments);
+      setWhisperModelUsed(res.modelUsed);
+      setShowTimestamps(res.segments.length > 0);
       setAudioNeedsTranscribe(false);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Whisper transcription failed.');
@@ -230,14 +282,19 @@ export default function VoiceAssistantPage() {
     setAgentResult(null);
     setLiveSteps([]);
     setVectorsSaved(0);
+    setSavedNoteState(null);
+    setSaveNoteError('');
 
     try {
       let finalTranscript = transcript.trim();
 
       if (audioBlob && (audioNeedsTranscribe || !finalTranscript)) {
         setProcessingStage('Transcribing lecture audio with Whisper ASR...');
-        finalTranscript = await transcribeLectureAudio(audioBlob);
-        setTranscript(finalTranscript);
+        const res = await transcribeLectureAudioDetailed(audioBlob);
+        finalTranscript = res.text;
+        setTranscript(res.text);
+        setSegments(res.segments);
+        setWhisperModelUsed(res.modelUsed);
         setAudioNeedsTranscribe(false);
       }
 
@@ -273,10 +330,89 @@ export default function VoiceAssistantPage() {
       });
 
       setAgentResult(result);
+      setSaveSubject(formatSubjectLabel(result.detectedSubject || subjectHint || 'General'));
+      setSaveTitle(
+        `${formatSubjectLabel(result.detectedSubject || subjectHint || 'General')} Lecture Notes (${new Date().toLocaleDateString()})`
+      );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Voice pipeline failed.');
     } finally {
       setProcessingStage('');
+    }
+  };
+
+  const handleSyncLibraryVectors = async () => {
+    if (!user || syncingLibrary) return;
+    setSyncingLibrary(true);
+    setLibrarySyncMsg('');
+    try {
+      const res = await syncLibraryNotesToVectors(user.uid);
+      setLibrarySyncMsg(
+        res.notesIndexed > 0
+          ? `Indexed ${res.notesIndexed} library note(s) (${res.chunksSaved} vector chunks).`
+          : 'All eligible library notes are already indexed.'
+      );
+    } catch (err: unknown) {
+      setLibrarySyncMsg(err instanceof Error ? err.message : 'Library vector sync failed.');
+    } finally {
+      setSyncingLibrary(false);
+    }
+  };
+
+  const handleSemanticVectorSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !vectorQuery.trim() || searchingVectors) return;
+    setSearchingVectors(true);
+    try {
+      const matches = await searchUserNoteVectors(user.uid, vectorQuery.trim(), 4);
+      setVectorMatches(matches);
+    } finally {
+      setSearchingVectors(false);
+    }
+  };
+
+  const handleSaveLectureAsNote = async () => {
+    if (!user || !agentResult || savingNote) return;
+    setSaveNoteError('');
+    setSavingNote(true);
+    try {
+      const cleanTitle = saveTitle.trim() || `${agentResult.detectedSubject} Lecture Notes`;
+      const cleanSubject = formatSubjectLabel(saveSubject || agentResult.detectedSubject || 'General');
+      const branch = userData.branch || 'cse';
+      const sem = saveSemester || userData.semester || '1';
+      const year = Math.ceil(Math.max(1, Number(sem) || 1) / 2).toString();
+      const bodyText = [
+        agentResult.lectureSummary,
+        agentResult.enrichedContext.length > 0
+          ? `\nWeb Context:\n${agentResult.enrichedContext.map((c) => `- ${c.topic}: ${c.summary}`).join('\n')}`
+          : '',
+        `\nFull Lecture Transcript:\n${transcript.trim()}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const pdfFile = buildLecturePdfFile(cleanTitle, cleanSubject, bodyText);
+      const isAdmin = await checkIsAdminRole();
+      const uploaded = await uploadFile(pdfFile, {
+        title: cleanTitle,
+        subject: cleanSubject,
+        branch,
+        semester: sem,
+        year,
+        category: 'Lecture notes',
+        description: bodyText.slice(0, 50000),
+        userId: user.uid,
+        status: isAdmin ? 'published' : 'pending',
+      });
+
+      setSavedNoteState({
+        docId: uploaded.docId,
+        status: uploaded.status,
+      });
+    } catch (err: unknown) {
+      setSaveNoteError(err instanceof Error ? err.message : 'Failed to save lecture note.');
+    } finally {
+      setSavingNote(false);
     }
   };
 
@@ -291,6 +427,13 @@ export default function VoiceAssistantPage() {
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60).toString().padStart(2, '0');
     const s = (sec % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+  };
+
+  const formatTimestamp = (sec: number) => {
+    const whole = Math.max(0, Math.floor(sec));
+    const m = Math.floor(whole / 60).toString().padStart(2, '0');
+    const s = (whole % 60).toString().padStart(2, '0');
     return `${m}:${s}`;
   };
 
@@ -401,9 +544,22 @@ export default function VoiceAssistantPage() {
           )}
 
           <div className="space-y-1.5">
-            <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">
-              Lecture Transcript (Auto-filled by Whisper or Paste Text)
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">
+                Lecture Transcript (Auto-filled by Whisper or Paste Text)
+              </label>
+              {segments.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowTimestamps((v) => !v)}
+                  className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Clock size={12} />
+                  {showTimestamps ? 'Hide Timestamps' : `View ${segments.length} Timestamped Segments`}
+                  {whisperModelUsed ? ` (${whisperModelUsed})` : ''}
+                </button>
+              )}
+            </div>
             <textarea
               rows={5}
               value={transcript}
@@ -414,6 +570,18 @@ export default function VoiceAssistantPage() {
               placeholder="Record/upload lecture audio or paste a lecture transcript to test the ReAct agent..."
               className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-medium outline-none focus:border-indigo-500"
             />
+            {showTimestamps && segments.length > 0 && (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl max-h-48 overflow-y-auto space-y-1.5">
+                {segments.map((seg, idx) => (
+                  <div key={idx} className="flex items-start gap-2.5 text-xs">
+                    <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100 font-mono text-[10px] font-bold shrink-0">
+                      {formatTimestamp(seg.start)} - {formatTimestamp(seg.end)}
+                    </span>
+                    <span className="text-slate-700 font-medium">{seg.text}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end">
@@ -436,24 +604,33 @@ export default function VoiceAssistantPage() {
           </div>
         </section>
 
-        {/* Live ReAct Reasoning Trace */}
+        {/* Expandable Live ReAct Reasoning Trace */}
         {liveSteps.length > 0 && (
           <section className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-3">
-            <h2 className="text-sm font-black text-slate-500 uppercase tracking-wider flex items-center gap-2">
-              <Bot size={16} className="text-indigo-600" />
-              ReAct Agent Reasoning Trace ({vectorsSaved} Vector Chunks Indexed)
-            </h2>
-            <div className="space-y-2.5">
-              {liveSteps.map((s) => (
-                <div key={s.step} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 text-xs space-y-1">
-                  <p className="font-bold text-slate-800">
-                    Step {s.step} · Thought: <span className="font-medium text-slate-600">{s.thought}</span>
-                  </p>
-                  <p className="font-mono text-[11px] text-indigo-600">Action: {s.action}</p>
-                  <p className="text-emerald-700 font-semibold">Observation: {s.observation}</p>
-                </div>
-              ))}
-            </div>
+            <button
+              type="button"
+              onClick={() => setTraceExpanded((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+            >
+              <h2 className="text-sm font-black text-slate-500 uppercase tracking-wider flex items-center gap-2">
+                <Bot size={16} className="text-indigo-600" />
+                ReAct Agent Reasoning Trace ({liveSteps.length} Steps • {vectorsSaved} Vector Chunks Indexed)
+              </h2>
+              {traceExpanded ? <ChevronUp size={16} className="text-slate-400" /> : <ChevronDown size={16} className="text-slate-400" />}
+            </button>
+            {traceExpanded && (
+              <div className="space-y-2.5 pt-1">
+                {liveSteps.map((s) => (
+                  <div key={s.step} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 text-xs space-y-1">
+                    <p className="font-bold text-slate-800">
+                      Step {s.step} · Thought: <span className="font-medium text-slate-600">{s.thought}</span>
+                    </p>
+                    <p className="font-mono text-[11px] text-indigo-600">Tool Call: {s.action}</p>
+                    <p className="text-emerald-700 font-semibold">Observation: {s.observation}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
 
@@ -538,7 +715,7 @@ export default function VoiceAssistantPage() {
               {agentResult.actionItems.length > 0 ? (
                 <div className="space-y-2.5">
                   {agentResult.actionItems.map((item, idx) => (
-                    <div key={idx} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+                    <div key={idx} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <p className="text-xs font-bold text-slate-900">{item.title}</p>
                         <p className="text-[11px] font-semibold text-slate-500">
@@ -550,13 +727,23 @@ export default function VoiceAssistantPage() {
                           )}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => downloadIcsEvent(item)}
-                        className="px-3 py-1.5 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl text-[11px] font-bold text-slate-700 cursor-pointer shrink-0"
-                      >
-                        .ICS Export
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <a
+                          href={buildGoogleCalendarUrl(item)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-1.5 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-xl text-[11px] font-bold text-indigo-700 inline-flex items-center gap-1"
+                        >
+                          Google Cal <ExternalLink size={10} />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => downloadIcsEvent(item)}
+                          className="px-3 py-1.5 bg-white border border-slate-200 hover:border-indigo-400 rounded-xl text-[11px] font-bold text-slate-700 cursor-pointer"
+                        >
+                          .ICS
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -565,9 +752,156 @@ export default function VoiceAssistantPage() {
                   No specific homework deadlines or exam dates were mentioned in this transcript.
                 </p>
               )}
+
+              {/* Phase 3: One-Click Save Lecture as Note */}
+              <div className="pt-4 border-t border-slate-100 space-y-3">
+                <h4 className="text-xs font-black text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                  <Save size={14} className="text-indigo-600" /> Save Lecture as Note (PDF + Duplicate Check)
+                </h4>
+
+                {savedNoteState ? (
+                  <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs space-y-2">
+                    <p className="font-bold text-emerald-800 flex items-center gap-1.5">
+                      <CheckCircle2 size={15} />
+                      {savedNoteState.status === 'published'
+                        ? 'Lecture PDF published to Library!'
+                        : 'Lecture PDF saved privately (Pending Admin Approval)!'}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => router.push(`/dashboard/ai-tools/workspace?noteId=${savedNoteState.docId}`)}
+                        className="px-3 py-1.5 bg-slate-900 text-white rounded-xl text-[11px] font-bold cursor-pointer"
+                      >
+                        Open in AI Workspace
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => router.push('/dashboard/library')}
+                        className="px-3 py-1.5 bg-white border border-emerald-200 text-emerald-800 rounded-xl text-[11px] font-bold cursor-pointer"
+                      >
+                        View in My Library
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={saveTitle}
+                        onChange={(e) => setSaveTitle(e.target.value)}
+                        placeholder="Note Title"
+                        className="sm:col-span-2 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                      />
+                      <select
+                        value={saveSemester}
+                        onChange={(e) => setSaveSemester(e.target.value)}
+                        className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                      >
+                        {['1', '2', '3', '4', '5', '6', '7', '8'].map((s) => (
+                          <option key={s} value={s}>Sem {s}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={saveSubject}
+                        onChange={(e) => setSaveSubject(e.target.value)}
+                        placeholder="Subject"
+                        className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingNote}
+                        onClick={() => void handleSaveLectureAsNote()}
+                        className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        {savingNote ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+                        Save Lecture as Note
+                      </button>
+                    </div>
+                    {saveNoteError && (
+                      <p className="text-[11px] font-semibold text-rose-600">{saveNoteError}</p>
+                    )}
+                  </div>
+                )}
+              </div>
             </section>
           </div>
         )}
+
+        {/* Vector Store Sync & Semantic Search Tester */}
+        <section className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-black text-slate-500 uppercase tracking-wider flex items-center gap-2">
+                <Layers size={16} className="text-indigo-600" />
+                Personal Note Vector Index ({totalVectorChunks} Chunks Indexed)
+              </h2>
+              <p className="text-xs text-slate-500 font-medium mt-0.5">
+                Vectorize your uploaded &amp; published notes and search concepts semantically across all lectures and notes.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={syncingLibrary}
+              onClick={() => void handleSyncLibraryVectors()}
+              className="px-4 py-2 bg-slate-900 hover:bg-black disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              {syncingLibrary ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+              Sync Library Notes to Vectors
+            </button>
+          </div>
+
+          {librarySyncMsg && (
+            <div className="px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-100 text-xs font-semibold text-indigo-700">
+              {librarySyncMsg}
+            </div>
+          )}
+
+          <form onSubmit={(e) => void handleSemanticVectorSearch(e)} className="flex gap-2">
+            <input
+              type="text"
+              value={vectorQuery}
+              onChange={(e) => setVectorQuery(e.target.value)}
+              placeholder="Ask semantic query across vectorized notes (e.g., amortized analysis or deadlock avoidance)..."
+              className="flex-1 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+            />
+            <button
+              type="submit"
+              disabled={searchingVectors || !vectorQuery.trim()}
+              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              {searchingVectors ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
+              Search Vectors
+            </button>
+          </form>
+
+          {vectorMatches !== null && (
+            vectorMatches.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {vectorMatches.map((m, idx) => (
+                  <div key={idx} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 truncate">{m.title}</span>
+                      <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-100 rounded-md text-[10px] font-black shrink-0">
+                        {Math.round(m.similarity * 100)}%
+                      </span>
+                    </div>
+                    <p className="text-[10px] font-bold uppercase text-slate-400">{m.subject}</p>
+                    <p className="text-slate-600 line-clamp-3">{m.text}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400 font-medium">
+                No matching vector chunks found yet. Record a lecture or click &quot;Sync Library Notes to Vectors&quot; first.
+              </p>
+            )
+          )}
+        </section>
 
         {/* Saved Lecture Transcripts History */}
         {pastTranscripts.length > 0 && (

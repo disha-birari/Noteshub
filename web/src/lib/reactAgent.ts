@@ -167,6 +167,34 @@ export function downloadIcsEvent(item: { title: string; subject: string; dueDate
 }
 
 /**
+ * Builds a pre-filled Google Calendar event creation URL for a detected action item.
+ */
+export function buildGoogleCalendarUrl(item: {
+  title: string;
+  subject: string;
+  dueDate: string;
+}): string {
+  const parts = (item.dueDate || defaultFutureDate(7)).split('-').map(Number);
+  const start =
+    parts.length === 3 && parts.every((n) => Number.isFinite(n))
+      ? new Date(parts[0], parts[1] - 1, parts[2])
+      : new Date();
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: `${item.title} (${item.subject})`,
+    dates: `${fmt(start)}/${fmt(end)}`,
+    details: `Auto-detected from lecture by Noteshub Voice Assistant (${item.subject}).`,
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+/**
  * Executes the ReAct (Reason + Act) Agentic Workflow on a lecture transcript:
  * 1. Reason & extract deadlines/action items + missing concepts
  * 2. Act: search vectorized notes in Firestore
