@@ -32,10 +32,11 @@ import Sidebar from '@/components/Sidebar';
 import UploadNoteModal from '@/components/UploadNoteModal';
 import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
 import { db } from '@/lib/firebase';
-import { doc, collection, query, where, onSnapshot } from 'firebase/firestore';
+import { doc, collection, onSnapshot } from 'firebase/firestore';
 import { incrementView, subscribeLikedNotes, toggleLike, toggleBookmark } from '@/lib/engagement';
 import { openSafeExternalUrl } from '@/lib/noteUtils';
 import { 
+  addCustomSubjectToCurriculum,
   subscribeCurriculumProgress,
   subscribeStudyStats,
   cacheUserProfile, 
@@ -55,6 +56,7 @@ interface DashboardNote {
   id: string;
   title?: string;
   subject?: string;
+  branch?: string;
   url?: string;
   semester?: string;
   year?: string;
@@ -85,6 +87,10 @@ export default function DashboardPage() {
   // Syllabus tracker states
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [expandedSubject, setExpandedSubject] = useState<string | null>(null);
+  const [newSubjectName, setNewSubjectName] = useState('');
+  const [newSubjectCode, setNewSubjectCode] = useState('');
+  const [addingSubject, setAddingSubject] = useState(false);
+  const [subjectError, setSubjectError] = useState('');
   const [streak, setStreak] = useState<number>(0);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
 
@@ -146,8 +152,7 @@ export default function DashboardPage() {
 
           if (unsubNotes) unsubNotes();
           const notesRef = collection(db, 'notes');
-          const q = query(notesRef, where('branch', 'in', [branchLower, 'all']));
-          unsubNotes = onSnapshot(q, (snapshot) => {
+          unsubNotes = onSnapshot(notesRef, (snapshot) => {
             const allNotes = snapshot.docs.map((docSnap) => ({
               id: docSnap.id,
               ...(docSnap.data() as Omit<DashboardNote, 'id'>),
@@ -155,6 +160,8 @@ export default function DashboardPage() {
 
             const scoredNotes = allNotes.map((note) => {
               let score = 0;
+              const nb = (note.branch || 'general').toLowerCase();
+              if (nb === branchLower || nb === 'all') score += 200;
               if (note.semester?.toString() === semesterStr) score += 100;
               if (note.year?.toString() === yearStr) score += 50;
               score += (note.likes || 0) * 5;
@@ -230,6 +237,29 @@ export default function DashboardPage() {
     if (window.confirm("Are you sure you want to reset your curriculum progress? This will clear all confidence meters.")) {
       const resetList = await resetCurriculumProgress(user.uid, userData?.branch || 'cse', userData?.semester || '1');
       setSubjects(resetList);
+    }
+  };
+
+  const handleAddSubject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !newSubjectName.trim() || addingSubject) return;
+    setSubjectError('');
+    setAddingSubject(true);
+    try {
+      const updated = await addCustomSubjectToCurriculum(
+        user.uid,
+        userData?.branch || 'cse',
+        userData?.semester || '1',
+        newSubjectName,
+        newSubjectCode
+      );
+      setSubjects(updated);
+      setNewSubjectName('');
+      setNewSubjectCode('');
+    } catch (err: unknown) {
+      setSubjectError(err instanceof Error ? err.message : 'Failed to add subject.');
+    } finally {
+      setAddingSubject(false);
     }
   };
 
@@ -389,6 +419,37 @@ export default function DashboardPage() {
               exit={{ opacity: 0, y: -15 }}
               className="space-y-4"
             >
+              {/* Add Custom Subject Form (unlimited subjects, auto-sorted) */}
+              <form
+                onSubmit={handleAddSubject}
+                className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
+              >
+                <input
+                  type="text"
+                  value={newSubjectName}
+                  onChange={(e) => setNewSubjectName(e.target.value)}
+                  placeholder="Add new subject (e.g. Computer Graphics)..."
+                  className="flex-1 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                />
+                <input
+                  type="text"
+                  value={newSubjectCode}
+                  onChange={(e) => setNewSubjectCode(e.target.value)}
+                  placeholder="Code (optional, e.g. CGR301)"
+                  className="sm:w-44 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                />
+                <Button
+                  type="submit"
+                  disabled={addingSubject || !newSubjectName.trim()}
+                  className="h-10 px-4 bg-[#1E293B] hover:bg-black text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                >
+                  <Plus size={14} /> Add Subject
+                </Button>
+              </form>
+              {subjectError && (
+                <p className="text-xs font-semibold text-rose-600 px-1">{subjectError}</p>
+              )}
+
               {subjects.length > 0 ? (
                 <div className="flex flex-col gap-4">
                   {subjects.map((subject) => {
@@ -653,13 +714,13 @@ export default function DashboardPage() {
                 <SemesterSubjectNotesGrid
                   notes={filteredNotes}
                   currentUserId={user.uid}
-                  initialBranch={userData?.branch || 'cse'}
-                  initialSemester={userData?.semester?.toString() || 'all'}
+                  initialBranch="all"
+                  initialSemester="all"
                   onOpenAI={(note) => router.push(`/dashboard/ai-tools/workspace?noteId=${note.id}`)}
                   onBookmark={(note) => {
                     if (user) void toggleBookmark(user.uid, note.id, { ...note });
                   }}
-                  emptyMessage="No notes found for this specialization and semester filter."
+                  emptyMessage="No notes found matching your current filter."
                 />
               </section>
             </motion.div>

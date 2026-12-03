@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   ALLOWED_CATEGORIES,
+  formatSubjectLabel,
   GroupableNote,
   groupNotesBySemesterAndSubject,
   normalizeSubjectKey,
@@ -120,13 +121,15 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
   const availableSubjects = useMemo(() => {
     const map = new Map<string, string>();
     for (const note of branchFilteredNotes) {
-      const label = note.subject?.trim() || 'General';
+      const label = formatSubjectLabel(note.subject || 'General');
       const key = normalizeSubjectKey(label);
       if (!map.has(key)) map.set(key, label);
     }
     return Array.from(map.entries())
       .map(([key, label]) => ({ key, label }))
-      .sort((a, b) => a.label.localeCompare(b.label));
+      .sort((a, b) =>
+        a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' })
+      );
   }, [branchFilteredNotes]);
 
   const effectiveSubjectFilter =
@@ -148,6 +151,20 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
 
   const toggleSubjectCollapse = (sectionId: string) => {
     setCollapsedSubjects((prev) => ({ ...prev, [sectionId]: !prev[sectionId] }));
+  };
+
+  const setAllCollapsed = (collapsed: boolean) => {
+    if (!collapsed) {
+      setCollapsedSubjects({});
+      return;
+    }
+    const next: Record<string, boolean> = {};
+    semesterGroups.forEach((sg) => {
+      sg.subjects.forEach((sub) => {
+        next[`${sg.semester}-${sub.subjectKey}`] = true;
+      });
+    });
+    setCollapsedSubjects(next);
   };
 
   const handleCopy = (id: string, url?: string) => {
@@ -276,6 +293,25 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                 {sub.label}
               </button>
             ))}
+
+            {semesterGroups.some((sg) => sg.subjects.length > 1) && (
+              <div className="ml-auto flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAllCollapsed(false)}
+                  className="px-2 py-1 text-[10px] font-bold text-indigo-600 hover:bg-indigo-50 rounded-md cursor-pointer"
+                >
+                  Expand All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAllCollapsed(true)}
+                  className="px-2 py-1 text-[10px] font-bold text-slate-500 hover:bg-slate-100 rounded-md cursor-pointer"
+                >
+                  Collapse All
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -88,7 +88,17 @@ export default function PlannerPage() {
     // Listen to saved plans
     const q = query(collection(db, 'users', user.uid, 'studyPlans'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const plans = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<StudyPlan, 'id'>) }));
+      const plans = snapshot.docs
+        .map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<StudyPlan, 'id'>) }))
+        .sort((a, b) => {
+          const da = a.examDate || '';
+          const dbDate = b.examDate || '';
+          if (da !== dbDate) return da.localeCompare(dbDate);
+          return (a.subject || '').localeCompare(b.subject || '', undefined, {
+            numeric: true,
+            sensitivity: 'base',
+          });
+        });
       setSavedPlans(plans);
       if (plans.length > 0) {
         setActivePlan(prev => {
