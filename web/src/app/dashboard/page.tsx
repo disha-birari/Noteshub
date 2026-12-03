@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Plus, 
   Search, 
+  X,
   FileText, 
   Bell,
   Sparkles,
@@ -60,6 +61,8 @@ interface DashboardNote {
   url?: string;
   semester?: string;
   year?: string;
+  category?: string;
+  university?: string;
   likes?: number;
   downloads?: number;
   views?: number;
@@ -263,10 +266,38 @@ export default function DashboardPage() {
     }
   };
 
-  const filteredNotes = notes.filter(note => 
-    note.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    note.subject?.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredNotes = notes.filter((note) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.trim().toLowerCase();
+    return (
+      note.title?.toLowerCase().includes(q) ||
+      note.subject?.toLowerCase().includes(q) ||
+      note.category?.toLowerCase().includes(q) ||
+      note.university?.toLowerCase().includes(q) ||
+      note.branch?.toLowerCase().includes(q) ||
+      `sem ${note.semester || ''}`.toLowerCase().includes(q) ||
+      note.semester?.toString().toLowerCase().includes(q)
+    );
+  });
+
+  const filteredSubjects = subjects.filter((subject) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.trim().toLowerCase();
+    return (
+      subject.name.toLowerCase().includes(q) ||
+      subject.code.toLowerCase().includes(q) ||
+      subject.units?.some((u) => u.name.toLowerCase().includes(q))
+    );
+  });
+
+  const filteredRecommendedNotes = recommendedNotes.filter((note) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.trim().toLowerCase();
+    return (
+      note.title?.toLowerCase().includes(q) ||
+      note.subject?.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex">
@@ -293,11 +324,21 @@ export default function DashboardPage() {
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]" size={16} />
               <input 
                 type="text" 
-                placeholder="Search resources..."
+                placeholder="Search subjects, notes, courses..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-10 pr-4 py-2 bg-white border border-[#E2E8F0] rounded-xl text-xs outline-none focus:border-[#1E293B] transition-all w-full md:w-56 font-semibold"
+                className="pl-10 pr-8 py-2 bg-white border border-[#E2E8F0] rounded-xl text-xs outline-none focus:border-[#1E293B] transition-all w-full md:w-64 font-semibold"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  title="Clear search"
+                >
+                  <X size={14} />
+                </button>
+              )}
             </div>
             <button className="w-9 h-9 bg-white border border-[#E2E8F0] rounded-xl flex items-center justify-center text-[#64748B] hover:bg-white hover:border-[#1E293B] transition-all relative">
               <Bell size={18} />
@@ -450,9 +491,39 @@ export default function DashboardPage() {
                 <p className="text-xs font-semibold text-rose-600 px-1">{subjectError}</p>
               )}
 
-              {subjects.length > 0 ? (
+              {searchQuery.trim() && (
+                <div className="bg-indigo-50/70 border border-indigo-100 rounded-2xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-indigo-900">
+                      Search results for &quot;{searchQuery.trim()}&quot;: {filteredSubjects.length}{' '}
+                      {filteredSubjects.length === 1 ? 'subject' : 'subjects'} &amp; {filteredNotes.length}{' '}
+                      {filteredNotes.length === 1 ? 'note' : 'notes'}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {filteredNotes.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveView('library')}
+                          className="px-3 py-1 bg-indigo-600 text-white rounded-lg text-[11px] font-bold hover:bg-indigo-700 cursor-pointer"
+                        >
+                          Browse {filteredNotes.length} Matching Notes →
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        className="px-2.5 py-1 bg-white border border-indigo-200 text-indigo-700 rounded-lg text-[11px] font-bold cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {filteredSubjects.length > 0 ? (
                 <div className="flex flex-col gap-4">
-                  {subjects.map((subject) => {
+                  {filteredSubjects.map((subject) => {
                     const isExpanded = expandedSubject === subject.id;
                     
                     // Choose bar color based on progress
@@ -632,14 +703,14 @@ export default function DashboardPage() {
               className="space-y-8"
             >
               {/* Recommended Notes Horizontal List */}
-              {recommendedNotes.length > 0 && (
+              {filteredRecommendedNotes.length > 0 && (
                 <section>
                   <div className="flex items-center gap-2 mb-4">
                     <Sparkles size={16} className="text-amber-500" />
                     <h2 className="text-base font-bold text-[#1E293B]">Recommended Quality Notes</h2>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {recommendedNotes.map((note) => (
+                    {filteredRecommendedNotes.map((note) => (
                       <motion.div
                         key={note.id}
                         whileHover={{ y: -3 }}

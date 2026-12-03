@@ -17,6 +17,7 @@ import {
   Sparkles,
   ThumbsUp,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   ALLOWED_CATEGORIES,
@@ -106,12 +107,27 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
         if ((note.university || '').trim().toLowerCase() !== universityFilter.toLowerCase()) return false;
       }
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+        const q = searchQuery.trim().toLowerCase();
         const matchesTitle = note.title?.toLowerCase().includes(q);
         const matchesSubject = note.subject?.toLowerCase().includes(q);
         const matchesCategory = note.category?.toLowerCase().includes(q);
         const matchesUniv = note.university?.toLowerCase().includes(q);
-        if (!matchesTitle && !matchesSubject && !matchesCategory && !matchesUniv) return false;
+        const matchesFile = note.fileName?.toLowerCase().includes(q);
+        const matchesBranch = note.branch?.toLowerCase().includes(q);
+        const matchesSem = `sem ${note.semester || ''} semester ${note.semester || ''}`.toLowerCase().includes(q);
+        const matchesDesc = note.description?.toLowerCase().includes(q);
+        if (
+          !matchesTitle &&
+          !matchesSubject &&
+          !matchesCategory &&
+          !matchesUniv &&
+          !matchesFile &&
+          !matchesBranch &&
+          !matchesSem &&
+          !matchesDesc
+        ) {
+          return false;
+        }
       }
       return true;
     });
@@ -185,9 +201,19 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by subject (e.g. Computer Graphics) or note title..."
-              className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+              placeholder="Search by subject, title, file name, university, or note text..."
+              className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                title="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
 
           <select
@@ -552,6 +578,27 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
         <div className="py-16 text-center flex flex-col items-center gap-3 border-2 border-dashed border-slate-200 rounded-3xl bg-white">
           <FolderOpen size={32} className="text-slate-300" />
           <p className="text-sm font-bold text-slate-500">{emptyMessage}</p>
+          {(searchQuery ||
+            branchFilter !== 'all' ||
+            semesterFilter !== 'all' ||
+            categoryFilter !== 'all' ||
+            universityFilter !== 'all' ||
+            subjectFilter !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setBranchFilter('all');
+                setSemesterFilter('all');
+                setCategoryFilter('all');
+                setUniversityFilter('all');
+                setSubjectFilter('all');
+              }}
+              className="px-4 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold cursor-pointer"
+            >
+              Reset all search &amp; filters
+            </button>
+          )}
         </div>
       )}
     </div>
