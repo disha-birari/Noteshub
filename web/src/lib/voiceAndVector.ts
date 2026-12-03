@@ -3,8 +3,10 @@ import {
   collection,
   doc,
   getDocs,
+  query,
   serverTimestamp,
   setDoc,
+  where,
 } from 'firebase/firestore';
 
 export interface NoteVectorChunk {
@@ -28,11 +30,23 @@ const getGroqKey = () => process.env.NEXT_PUBLIC_GROQ_API_KEY || '';
 const getGeminiKey = () => process.env.NEXT_PUBLIC_GEMINI_API_KEY || '';
 const getOpenRouterKey = () => process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || '';
 
+export interface TranscriptSegment {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface WhisperTranscriptionResult {
+  text: string;
+  segments: TranscriptSegment[];
+  modelUsed: string;
+}
+
 /**
  * Transcribes recorded or uploaded lecture audio using Groq Whisper ASR
- * (cascading from whisper-large-v3-turbo to whisper-large-v3).
+ * with segment timestamps (cascading from whisper-large-v3-turbo to whisper-large-v3).
  */
-export async function transcribeLectureAudio(audio: Blob | File): Promise<string> {
+export async function transcribeLectureAudioDetailed(audio: Blob | File): Promise<WhisperTranscriptionResult> {
   const apiKey = getGroqKey();
   if (!apiKey) {
     throw new Error('Groq API key is not configured for Whisper ASR.');
@@ -62,7 +76,7 @@ export async function transcribeLectureAudio(audio: Blob | File): Promise<string
     const formData = new FormData();
     formData.append('file', audio, fileName);
     formData.append('model', model);
-    formData.append('response_format', 'json');
+    formData.append('response_format', 'verbose_json');
 
     const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
       method: 'POST',
@@ -78,15 +92,32 @@ export async function transcribeLectureAudio(audio: Blob | File): Promise<string
       continue;
     }
 
-    const data = (await response.json()) as { text?: string };
+    const data = (await response.json()) as {
+      text?: string;
+      segments?: Array<{ start?: number; end?: number; text?: string }>;
+    };
     const transcript = data.text?.trim();
     if (transcript) {
-      return transcript;
+      const segments: TranscriptSegment[] = Array.isArray(data.segments)
+        ? data.segments
+            .filter((s) => typeof s.text === 'string' && s.text.trim().length > 0)
+            .map((s) => ({
+              start: Number(s.start || 0),
+              end: Number(s.end || 0),
+              text: String(s.text || '').trim(),
+            }))
+        : [];
+      return { text: transcript, segments, modelUsed: model };
     }
     lastError = 'Whisper ASR returned an empty transcript (no speech detected).';
   }
 
   throw new Error(lastError);
+}
+
+export async function transcribeLectureAudio(audio: Blob | File): Promise<string> {
+  const result = await transcribeLectureAudioDetailed(audio);
+  return result.text;
 }
 
 /**
@@ -299,4 +330,166 @@ export async function searchUserNoteVectors(
     console.warn('Vector search failed:', err);
     return [];
   }
+}
+
+/**
+ * Vectorizes existing Firestore library notes (user's own notes + published notes with extracted text)
+ * into users/{userId}/noteVectors so voice queries match uploaded study notes too.
+ */
+export async function syncLibraryNotesToVectors(userId: string): Promise<{
+  notesIndexed: number;
+  chunksSaved: number;
+  totalVectors: number;
+}> {
+  const existingVectorsSnap = await getDocs(collection(db, 'users', userId, 'noteVectors'));
+  const indexedNoteIds = new Set<string>();
+  existingVectorsSnap.docs.forEach((d) => {
+    const noteId = (d.data() as { noteId?: string }).noteId;
+    if (noteId) indexedNoteIds.add(noteId);
+  });
+
+  const [ownSnap, pubSnap] = await Promise.all([
+    getDocs(query(collection(db, 'notes'), where('uploadedBy', '==', userId))),
+    getDocs(query(collection(db, 'notes'), where('status', '==', 'published'))),
+  ]);
+
+  const seenNotes = new Map<string, { title: string; subject: string; description: string }>();
+  [...ownSnap.docs, ...pubSnap.docs].forEach((d) => {
+    if (seenNotes.has(d.id) || indexedNoteIds.has(d.id)) return;
+    const data = d.data() as { title?: string; subject?: string; description?: string };
+    const desc = (data.description || '').trim();
+    if (desc.length < 30) return;
+    seenNotes.set(d.id, {
+      title: data.title || 'Library Note',
+      subject: data.subject || 'General',
+      description: desc,
+    });
+  });
+
+  let notesIndexed = 0;
+  let chunksSaved = 0;
+
+  for (const [noteId, meta] of Array.from(seenNotes.entries()).slice(0, 12)) {
+    const saved = await vectorizeAndSaveNote(
+      userId,
+      noteId,
+      meta.title,
+      meta.subject,
+      meta.description
+    );
+    if (saved > 0) {
+      notesIndexed++;
+      chunksSaved += saved;
+    }
+  }
+
+  return {
+    notesIndexed,
+    chunksSaved,
+    totalVectors: existingVectorsSnap.size + chunksSaved,
+  };
+}
+
+function escapePdfText(str: string): string {
+  return str
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)');
+}
+
+function wrapLine(text: string, maxChars: number = 88): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [''];
+  const lines: string[] = [];
+  let current = '';
+  for (const w of words) {
+    if ((current + ' ' + w).trim().length > maxChars) {
+      if (current) lines.push(current);
+      current = w;
+    } else {
+      current = current ? `${current} ${w}` : w;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+/**
+ * Generates a valid multi-page ASCII PDF File in-browser from structured lecture notes & transcript,
+ * ready to pass into uploadFile() with full duplicate checks and private Storage upload.
+ */
+export function buildLecturePdfFile(title: string, subject: string, bodyText: string): File {
+  const safeTitle = title.trim() || 'Voice Lecture Note';
+  const rawLines = `${safeTitle}\nSubject: ${subject}\nGenerated by Noteshub Voice Assistant\n${'-'.repeat(60)}\n\n${bodyText}`
+    .replace(/\r\n/g, '\n')
+    .split('\n');
+
+  const wrapped: string[] = [];
+  for (const line of rawLines) {
+    if (!line.trim()) {
+      wrapped.push('');
+    } else {
+      wrapped.push(...wrapLine(line, 86));
+    }
+  }
+
+  const linesPerPage = 44;
+  const pages: string[][] = [];
+  for (let i = 0; i < wrapped.length; i += linesPerPage) {
+    pages.push(wrapped.slice(i, i + linesPerPage));
+  }
+  if (pages.length === 0) pages.push([safeTitle]);
+
+  // PDF Objects:
+  // 1: Catalog, 2: Pages, 3: Font (Helvetica), then pairs of (Page, Content)
+  const objects: string[] = [];
+  const pageObjectIds: number[] = [];
+
+  for (let p = 0; p < pages.length; p++) {
+    const pageObjId = 4 + p * 2;
+    pageObjectIds.push(pageObjId);
+  }
+
+  objects.push(`1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
+  objects.push(
+    `2 0 obj\n<< /Type /Pages /Kids [${pageObjectIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>\nendobj\n`
+  );
+  objects.push(`3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n`);
+
+  for (let p = 0; p < pages.length; p++) {
+    const pageObjId = 4 + p * 2;
+    const contentObjId = pageObjId + 1;
+    const ops = ['BT', '/F1 10.5 Tf', '54 748 Td', '14 TL'];
+    pages[p].forEach((ln, idx) => {
+      const escaped = escapePdfText(ln);
+      if (idx === 0) ops.push(`(${escaped}) Tj`);
+      else ops.push(`T* (${escaped}) Tj`);
+    });
+    ops.push('ET');
+    const stream = ops.join('\n');
+    objects.push(
+      `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentObjId} 0 R >>\nendobj\n`
+    );
+    objects.push(
+      `${contentObjId} 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`
+    );
+  }
+
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(pdf.length);
+    pdf += obj;
+  }
+
+  const xrefStart = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+
+  const slug = safeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'lecture_note';
+  return new File([pdf], `${slug}.pdf`, { type: 'application/pdf' });
 }
