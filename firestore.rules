@@ -216,6 +216,16 @@ service cloud.firestore {
       match /joinedCircles/{circleId} {
         allow read, write: if isOwner(userId);
       }
+
+      // User Lecture Transcripts Subcollection
+      match /lectureTranscripts/{docId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // User Vectorized Note Chunks Subcollection
+      match /noteVectors/{chunkId} {
+        allow read, write: if isOwner(userId);
+      }
     }
 
     // Notes Collection
