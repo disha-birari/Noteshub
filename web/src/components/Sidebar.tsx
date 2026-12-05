@@ -18,6 +18,7 @@ import {
   Timer,
   ShieldCheck,
   Mic,
+  Activity,
 } from 'lucide-react';
 import { signOut } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
@@ -41,6 +42,7 @@ const NAV_GROUPS = [
       { name: 'Voice Assistant', icon: Mic, path: '/dashboard/voice' },
       { name: 'AI Study Center', icon: Brain, path: '/dashboard/ai-tools' },
       { name: 'Study Planner', icon: CalendarRange, path: '/dashboard/planner' },
+      { name: 'Performance AI', icon: Activity, path: '/dashboard/performance' },
     ],
   },
   {

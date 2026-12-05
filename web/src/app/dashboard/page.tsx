@@ -24,8 +24,11 @@ import {
   BarChart2,
   BookOpen,
   HelpCircle,
-  TrendingUp
+  TrendingUp,
+  Activity,
+  AlertTriangle
 } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import Sidebar from '@/components/Sidebar';
@@ -39,6 +42,12 @@ import {
   matchesSubjectSearch,
 } from '@/lib/noteUtils';
 import { openProtectedNote } from '@/lib/storage';
+import {
+  buildNoteshubPerformanceSignals,
+  generateRecoveryPlanForSubject,
+  predictAllSubjectsReadiness,
+  predictStudentPerformance,
+} from '@/lib/performancePredictor';
 import { 
   addCustomSubjectToCurriculum,
   subscribeCurriculumProgress,
@@ -93,6 +102,9 @@ export default function DashboardPage() {
 
   // Syllabus tracker states
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [focusMinutes14d, setFocusMinutes14d] = useState(0);
+  const [focusSessions14d, setFocusSessions14d] = useState(0);
+  const [generatingRecovery, setGeneratingRecovery] = useState(false);
   const [expandedSubject, setExpandedSubject] = useState<string | null>(null);
   const [newSubjectName, setNewSubjectName] = useState('');
   const [newSubjectCode, setNewSubjectCode] = useState('');
@@ -121,6 +133,31 @@ export default function DashboardPage() {
 
     const unsubStats = subscribeStudyStats(user.uid, (stats) => {
       setStreak(stats.streak || 0);
+    });
+
+    const focusQ = query(
+      collection(db, 'users', user.uid, 'activity'),
+      where('type', '==', 'focus_session')
+    );
+    const unsubFocus = onSnapshot(focusQ, (snap) => {
+      const cutoff = Date.now() - 14 * 24 * 60 * 60 * 1000;
+      let totalMins = 0;
+      let count = 0;
+      snap.docs.forEach((d) => {
+        const data = d.data() as {
+          mode?: string;
+          durationMinutes?: number;
+          timestamp?: { seconds?: number };
+        };
+        if ((data.mode || 'study') !== 'study') return;
+        const tsMs = data.timestamp?.seconds ? data.timestamp.seconds * 1000 : Date.now();
+        if (tsMs >= cutoff) {
+          totalMins += Number(data.durationMinutes || 25);
+          count += 1;
+        }
+      });
+      setFocusMinutes14d(totalMins);
+      setFocusSessions14d(count);
     });
 
     const unsubUser = onSnapshot(
@@ -191,6 +228,7 @@ export default function DashboardPage() {
     return () => {
       unsubUser();
       unsubStats();
+      unsubFocus();
       if (unsubCurriculum) unsubCurriculum();
       if (unsubNotes) unsubNotes();
     };
@@ -238,6 +276,40 @@ export default function DashboardPage() {
 
   const overallPrepScore = subjects.length > 0 ? Math.round(sumSubjectProgress / subjects.length) : 0;
   const avgQuizScore = totalUnitsWithQuizzes > 0 ? (sumQuizScores / totalUnitsWithQuizzes).toFixed(1) : "0.0";
+
+  const readinessTelemetry = {
+    focusMinutesLast14Days: focusMinutes14d,
+    focusSessionsLast14Days: focusSessions14d,
+    streak,
+    subjects,
+    overallAvgQuizOutOf5: Number(avgQuizScore) || 0,
+    overallPrepScore,
+  };
+  const overallReadiness = predictStudentPerformance(
+    buildNoteshubPerformanceSignals(readinessTelemetry)
+  );
+  const atRiskSubjects = predictAllSubjectsReadiness(readinessTelemetry).filter((s) => s.isAtRisk);
+
+  const handleQuickRecoveryPlan = async () => {
+    if (!user || atRiskSubjects.length === 0 || generatingRecovery) return;
+    setGeneratingRecovery(true);
+    try {
+      const target = atRiskSubjects[0];
+      const res = await generateRecoveryPlanForSubject({
+        userId: user.uid,
+        branch: (userData?.branch || 'cse').toLowerCase(),
+        semester: String(userData?.semester || '1'),
+        subjectPrediction: target,
+        daysRemaining: 10,
+      });
+      toast.success(`Recovery plan "${res.subjectLabel}" saved in Study Planner!`);
+      router.push('/dashboard/planner');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create recovery plan.');
+    } finally {
+      setGeneratingRecovery(false);
+    }
+  };
 
   const handleResetProgress = async () => {
     if (window.confirm("Are you sure you want to reset your curriculum progress? This will clear all confidence meters.")) {
@@ -379,6 +451,71 @@ export default function DashboardPage() {
               <span className="text-lg font-bold text-[#141413] tabular-nums">{streak} Days</span>
               <span className="text-[11px] text-[#575752] block">Daily check-in synced</span>
             </div>
+          </div>
+        </section>
+
+        {/* Live Student Performance Prediction Card */}
+        <section className="bg-white p-5 rounded-xl border border-[#E5E5DF] shadow-[0_1px_2px_rgba(20,20,19,0.03)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div
+              className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${
+                overallReadiness.riskLevel === 'On Track'
+                  ? 'bg-[#ECFDF5] border-[#BBF7D0] text-[#15803D]'
+                  : overallReadiness.riskLevel === 'Moderate Risk'
+                  ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                  : 'bg-[#FFF1F2] border-[#FECDD3] text-[#BE123C]'
+              }`}
+            >
+              <Activity size={18} />
+            </div>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-bold text-[#141413]">
+                  Predicted Pass Readiness: {overallReadiness.passPercent}% ({overallReadiness.prediction})
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                    overallReadiness.riskLevel === 'On Track'
+                      ? 'bg-[#ECFDF5] text-[#15803D] border-[#BBF7D0]'
+                      : overallReadiness.riskLevel === 'Moderate Risk'
+                      ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
+                      : 'bg-[#FFF1F2] text-[#BE123C] border-[#FECDD3]'
+                  }`}
+                >
+                  {overallReadiness.riskLevel}
+                </span>
+              </div>
+              <p className="text-xs text-[#575752]">
+                Based on {(focusMinutes14d / 60).toFixed(1)} hrs Focus Space (14d), {overallPrepScore}% unit confidence, {avgQuizScore}/5 quiz avg, and {streak}d streak.
+                {atRiskSubjects.length > 0 && (
+                  <span className="inline-flex items-center gap-1 ml-1.5 text-[#BE123C] font-medium">
+                    <AlertTriangle size={11} /> {atRiskSubjects.length} at-risk subject(s) detected (top: {atRiskSubjects[0].subject.name})
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {atRiskSubjects.length > 0 && (
+              <button
+                type="button"
+                disabled={generatingRecovery}
+                onClick={() => void handleQuickRecoveryPlan()}
+                className="h-9 px-3.5 bg-[#141413] hover:bg-[#272725] text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                <Sparkles size={13} />
+                {generatingRecovery ? 'Generating...' : `Recovery Plan: ${atRiskSubjects[0].subject.code}`}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => router.push('/dashboard/performance')}
+              className="h-9 px-3.5 bg-[#FBFBF9] hover:bg-[#F1F1EC] text-[#141413] border border-[#E5E5DF] rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <TrendingUp size={13} className="text-[#1D4ED8]" />
+              Performance AI
+            </button>
           </div>
         </section>
 
