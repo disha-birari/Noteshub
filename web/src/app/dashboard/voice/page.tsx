@@ -6,7 +6,7 @@ import Sidebar from '@/components/Sidebar';
 import { useAuth } from '@/hooks/useAuth';
 import { useMounted } from '@/hooks/useMounted';
 import { db } from '@/lib/firebase';
-import { addDoc, collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp } from 'firebase/firestore';
+import { addDoc, collection, doc, getCountFromServer, limit, onSnapshot, orderBy, query, serverTimestamp } from 'firebase/firestore';
 import StructuredAIResponse from '@/components/StructuredAIResponse';
 import {
   buildLecturePdfFile,
@@ -121,11 +121,12 @@ export default function VoiceAssistantPage() {
         if (data.semester) setSaveSemester(String(data.semester));
       }
     });
-    const unsubVectors = onSnapshot(
-      collection(db, 'users', user.uid, 'noteVectors'),
-      (snap) => setTotalVectorChunks(snap.size),
-      (err) => console.warn('Could not load vector count:', err)
-    );
+    const refreshVectorCount = () => {
+      getCountFromServer(collection(db, 'users', user.uid, 'noteVectors'))
+        .then((snap) => setTotalVectorChunks(snap.data().count))
+        .catch((err) => console.warn('Could not load vector count:', err));
+    };
+    refreshVectorCount();
     const historyQ = query(
       collection(db, 'users', user.uid, 'lectureTranscripts'),
       orderBy('createdAt', 'desc'),
@@ -149,7 +150,6 @@ export default function VoiceAssistantPage() {
     );
     return () => {
       unsubUser();
-      unsubVectors();
       unsubHistory();
     };
   }, [user]);
@@ -316,6 +316,9 @@ export default function VoiceAssistantPage() {
         finalTranscript
       );
       setVectorsSaved(savedChunks);
+      if (savedChunks > 0) {
+        setTotalVectorChunks((prev) => prev + savedChunks);
+      }
 
       setProcessingStage('Running ReAct Agent (Reason -> Act -> Calendar)...');
       const result = await runVoiceReActAgent({
@@ -343,9 +346,16 @@ export default function VoiceAssistantPage() {
   const handleSyncLibraryVectors = async () => {
     if (!user || syncingLibrary) return;
     setSyncingLibrary(true);
-    setLibrarySyncMsg('');
+    setLibrarySyncMsg('Scanning library notes...');
     try {
-      const res = await syncLibraryNotesToVectors(user.uid);
+      const res = await syncLibraryNotesToVectors(user.uid, {
+        onProgress: (p) => {
+          if (p.total > 0) {
+            setLibrarySyncMsg(`Indexing library notes (${p.processed}/${p.total})...`);
+          }
+        },
+      });
+      setTotalVectorChunks(res.totalVectors);
       setLibrarySyncMsg(
         res.notesIndexed > 0
           ? `Indexed ${res.notesIndexed} library note(s) (${res.chunksSaved} vector chunks).`

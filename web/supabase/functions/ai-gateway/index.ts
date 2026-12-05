@@ -624,15 +624,19 @@ async function handleWhisperTranscription(req: Request): Promise<Response> {
 
 /**
  * Generates dense embedding vectors via OpenRouter or Gemini server-side secrets.
+ * Honors `preferredModel` when matching existing stored vector spaces.
  */
-async function handleEmbedding(text: string): Promise<Response> {
+async function handleEmbedding(text: string, preferredModel?: string): Promise<Response> {
   const input = text.trim().slice(0, 8000);
   if (!input) {
     return jsonResponse({ error: 'Text is required for embedding generation.' }, 400);
   }
 
   const openRouterKey = Deno.env.get('OPENROUTER_API_KEY') || '';
-  if (openRouterKey) {
+  const geminiKey = Deno.env.get('GEMINI_API_KEY') || '';
+
+  const tryOpenRouter = async (): Promise<{ values: number[]; model: string } | null> => {
+    if (!openRouterKey) return null;
     try {
       const response = await fetch('https://openrouter.ai/api/v1/embeddings', {
         method: 'POST',
@@ -646,16 +650,17 @@ async function handleEmbedding(text: string): Promise<Response> {
         const data = (await response.json()) as { data?: { embedding?: number[] }[] };
         const values = data.data?.[0]?.embedding;
         if (Array.isArray(values) && values.length > 0) {
-          return jsonResponse({ values, model: 'openrouter/text-embedding-3-small' });
+          return { values, model: 'openrouter/text-embedding-3-small' };
         }
       }
     } catch {
-      // Fall through to Gemini embeddings
+      // Handled by caller failover
     }
-  }
+    return null;
+  };
 
-  const geminiKey = Deno.env.get('GEMINI_API_KEY') || '';
-  if (geminiKey) {
+  const tryGemini = async (): Promise<{ values: number[]; model: string } | null> => {
+    if (!geminiKey) return null;
     try {
       const response = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key=${geminiKey}`,
@@ -672,11 +677,26 @@ async function handleEmbedding(text: string): Promise<Response> {
         const data = (await response.json()) as { embedding?: { values?: number[] } };
         const values = data.embedding?.values;
         if (Array.isArray(values) && values.length > 0) {
-          return jsonResponse({ values, model: 'gemini/gemini-embedding-001' });
+          return { values, model: 'gemini/gemini-embedding-001' };
         }
       }
     } catch {
-      // Handled below
+      // Handled by caller failover
+    }
+    return null;
+  };
+
+  const providers =
+    preferredModel === 'gemini/gemini-embedding-001'
+      ? [tryGemini]
+      : preferredModel === 'openrouter/text-embedding-3-small'
+      ? [tryOpenRouter]
+      : [tryOpenRouter, tryGemini];
+
+  for (const runProvider of providers) {
+    const res = await runProvider();
+    if (res) {
+      return jsonResponse(res);
     }
   }
 
@@ -705,7 +725,9 @@ Deno.serve(async (req: Request) => {
 
     const body = (await req.json()) as Record<string, unknown>;
     if (body.action === 'embed') {
-      return await handleEmbedding(String(body.text || ''));
+      const preferredModel =
+        typeof body.preferredModel === 'string' ? body.preferredModel : undefined;
+      return await handleEmbedding(String(body.text || ''), preferredModel);
     }
 
     const payload = (body.action === 'generate' ? body.payload : body) as AIPayload;

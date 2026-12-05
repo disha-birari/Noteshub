@@ -4,11 +4,14 @@ import { getNoteExtractedText } from './noteUtils';
 import {
   collection,
   doc,
+  getCountFromServer,
   getDocs,
+  limit,
+  orderBy,
   query,
   serverTimestamp,
-  setDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 export interface NoteVectorChunk {
@@ -19,6 +22,7 @@ export interface NoteVectorChunk {
   text: string;
   embedding: number[];
   embeddingModel?: string;
+  keywords?: string[];
 }
 
 export interface VectorSearchMatch {
@@ -132,21 +136,77 @@ export interface EmbeddingResult {
   model: string;
 }
 
+const VECTOR_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'this', 'that', 'from', 'are', 'was', 'were', 'have', 'has',
+  'had', 'not', 'but', 'you', 'your', 'about', 'into', 'over', 'after', 'before', 'between',
+  'under', 'above', 'what', 'when', 'where', 'which', 'who', 'whom', 'whose', 'why', 'how',
+  'all', 'any', 'both', 'each', 'more', 'most', 'other', 'some', 'such', 'than', 'too',
+  'very', 'can', 'will', 'just', 'should', 'now', 'also', 'used', 'using', 'use', 'one',
+  'two', 'note', 'notes', 'lecture',
+]);
+
+/**
+ * Extracts normalized, deduplicated domain keywords ranked by term frequency.
+ */
+function extractVectorKeywords(
+  text: string,
+  title?: string,
+  subject?: string,
+  maxKeywords: number = 24
+): string[] {
+  const combined = `${title || ''} ${subject || ''} ${text}`.toLowerCase();
+  const tokens = combined
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !VECTOR_STOP_WORDS.has(t));
+
+  const counts = new Map<string, number>();
+  for (const token of tokens) {
+    counts.set(token, (counts.get(token) || 0) + 1);
+  }
+
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, maxKeywords)
+    .map(([token]) => token);
+}
+
+function computeKeywordOverlap(queryKeywords: string[], docKeywords: string[]): number {
+  if (queryKeywords.length === 0 || docKeywords.length === 0) return 0;
+  const docSet = new Set(docKeywords);
+  let hits = 0;
+  for (const kw of queryKeywords) {
+    if (docSet.has(kw)) hits++;
+  }
+  return hits / Math.min(queryKeywords.length, 6);
+}
+
 /**
  * Generates a semantic embedding vector via the server-side `ai-gateway` Edge Function,
- * falling back to deterministic local hashing when offline or external providers fail.
+ * supporting `preferredModel` matching and falling back to deterministic local hashing when unavailable.
  */
-export async function embedTextWithModel(text: string): Promise<EmbeddingResult> {
+export async function embedTextWithModel(
+  text: string,
+  preferredModel?: string
+): Promise<EmbeddingResult> {
   const input = text.slice(0, 8000);
+  if (preferredModel === 'local-hash-256') {
+    return {
+      values: buildLocalHashEmbedding(input),
+      model: 'local-hash-256',
+    };
+  }
+
   try {
     const data = await callAIGateway<{ values?: number[]; model?: string }>({
       action: 'embed',
       text: input,
+      ...(preferredModel ? { preferredModel } : {}),
     });
     if (Array.isArray(data.values) && data.values.length > 0) {
       return {
         values: data.values,
-        model: data.model || 'openrouter/text-embedding-3-small',
+        model: data.model || preferredModel || 'openrouter/text-embedding-3-small',
       };
     }
   } catch {
@@ -189,43 +249,87 @@ export function chunkText(text: string, maxWords: number = 220): string[] {
 }
 
 /**
- * Vectorizes a lecture transcript or note into chunks and saves embeddings to Firestore.
+ * Vectorizes a lecture transcript or note into chunks (bounded parallel embedding + single batch write)
+ * and records lightweight indexing metadata in `users/{userId}/noteVectorMeta/{noteId}`.
  */
 export async function vectorizeAndSaveNote(
   userId: string,
   noteId: string,
   title: string,
   subject: string,
-  text: string
+  text: string,
+  maxChunks: number = 24
 ): Promise<number> {
-  const chunks = chunkText(text, 220).slice(0, 8);
-  let savedCount = 0;
+  const chunks = chunkText(text, 240).slice(0, maxChunks);
+  if (chunks.length === 0) return 0;
 
-  for (let i = 0; i < chunks.length; i++) {
-    try {
-      const { values: embedding, model } = await embedTextWithModel(chunks[i]);
-      const chunkId = `${noteId}_chunk_${i}`;
-      await setDoc(doc(db, 'users', userId, 'noteVectors', chunkId), {
-        noteId,
-        title,
-        subject,
-        text: chunks[i],
-        embedding,
-        embeddingModel: model,
-        createdAt: serverTimestamp(),
-      });
-      savedCount++;
-    } catch (err) {
-      console.warn('Skipping chunk vectorization:', err);
-    }
+  const embeddedChunks: Array<{
+    idx: number;
+    text: string;
+    embedding: number[];
+    model: string;
+    keywords: string[];
+  }> = [];
+
+  // Embed in bounded batches of 4 to balance throughput & rate limits
+  for (let start = 0; start < chunks.length; start += 4) {
+    const slice = chunks.slice(start, start + 4);
+    const results = await Promise.all(
+      slice.map(async (chunkBody, offset) => {
+        try {
+          const { values: embedding, model } = await embedTextWithModel(chunkBody);
+          return {
+            idx: start + offset,
+            text: chunkBody,
+            embedding,
+            model,
+            keywords: extractVectorKeywords(chunkBody, title, subject),
+          };
+        } catch (err) {
+          console.warn('Skipping chunk vectorization:', err);
+          return null;
+        }
+      })
+    );
+    results.forEach((item) => {
+      if (item) embeddedChunks.push(item);
+    });
   }
 
-  return savedCount;
+  if (embeddedChunks.length === 0) return 0;
+
+  const batch = writeBatch(db);
+  for (const item of embeddedChunks) {
+    const chunkId = `${noteId}_chunk_${item.idx}`;
+    batch.set(doc(db, 'users', userId, 'noteVectors', chunkId), {
+      noteId,
+      title,
+      subject,
+      text: item.text,
+      keywords: item.keywords,
+      embedding: item.embedding,
+      embeddingModel: item.model,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  batch.set(doc(db, 'users', userId, 'noteVectorMeta', noteId), {
+    noteId,
+    title,
+    subject,
+    chunkCount: embeddedChunks.length,
+    embeddingModel: embeddedChunks[0].model,
+    updatedAt: serverTimestamp(),
+  });
+
+  await batch.commit();
+  return embeddedChunks.length;
 }
 
 /**
- * Searches the user's vectorized notes in Firestore using semantic cosine similarity
- * (matching same embedding vector dimension/space).
+ * Searches the user's vectorized notes using bounded Firestore candidate retrieval (keywords pre-filter
+ * + capped recent fallback), re-embedding per stored provider when dimensions differ and falling back
+ * gracefully to deterministic local-hash + lexical scoring if providers differ or are offline.
  */
 export async function searchUserNoteVectors(
   userId: string,
@@ -234,25 +338,99 @@ export async function searchUserNoteVectors(
   excludeNoteId?: string
 ): Promise<VectorSearchMatch[]> {
   try {
-    const { values: queryEmbedding } = await embedTextWithModel(queryText);
-    const snap = await getDocs(collection(db, 'users', userId, 'noteVectors'));
-    const scored: VectorSearchMatch[] = [];
+    const vectorsCol = collection(db, 'users', userId, 'noteVectors');
+    const queryKeywords = extractVectorKeywords(queryText, undefined, undefined, 10);
 
-    snap.docs.forEach((d) => {
-      const data = d.data() as Partial<NoteVectorChunk>;
-      if (excludeNoteId && data.noteId === excludeNoteId) return;
-      if (!Array.isArray(data.embedding) || !data.text) return;
-      if (data.embedding.length !== queryEmbedding.length) return;
-      const similarity = cosineSimilarity(queryEmbedding, data.embedding);
-      if (similarity >= 0.28) {
+    const candidateMap = new Map<string, Partial<NoteVectorChunk>>();
+
+    if (queryKeywords.length > 0) {
+      const kwSnap = await getDocs(
+        query(vectorsCol, where('keywords', 'array-contains-any', queryKeywords), limit(40))
+      );
+      kwSnap.docs.forEach((d) => candidateMap.set(d.id, d.data() as Partial<NoteVectorChunk>));
+    }
+
+    // Bounded fallback for legacy chunks without `keywords` or synonym queries with sparse overlap
+    if (candidateMap.size < Math.max(topK * 3, 12)) {
+      const recentSnap = await getDocs(query(vectorsCol, orderBy('createdAt', 'desc'), limit(60)));
+      recentSnap.docs.forEach((d) => {
+        if (!candidateMap.has(d.id)) {
+          candidateMap.set(d.id, d.data() as Partial<NoteVectorChunk>);
+        }
+      });
+    }
+
+    const candidates = Array.from(candidateMap.values()).filter(
+      (data) => !(excludeNoteId && data.noteId === excludeNoteId) && Array.isArray(data.embedding) && Boolean(data.text)
+    );
+    if (candidates.length === 0) return [];
+
+    const primary = await embedTextWithModel(queryText);
+    const localQueryVec =
+      primary.model === 'local-hash-256' ? primary.values : buildLocalHashEmbedding(queryText);
+
+    const vectorsByLength = new Map<number, number[]>();
+    vectorsByLength.set(primary.values.length, primary.values);
+    vectorsByLength.set(localQueryVec.length, localQueryVec);
+
+    // Re-embed query at most once per distinct external model stored across mismatched candidates
+    const missingModels = new Set<string>();
+    for (const chunk of candidates) {
+      const dim = chunk.embedding?.length || 0;
+      if (dim > 0 && !vectorsByLength.has(dim) && chunk.embeddingModel && chunk.embeddingModel !== 'local-hash-256') {
+        missingModels.add(chunk.embeddingModel);
+      }
+    }
+
+    if (missingModels.size > 0) {
+      await Promise.all(
+        Array.from(missingModels).map(async (modelName) => {
+          const alt = await embedTextWithModel(queryText, modelName);
+          if (alt.model !== 'local-hash-256' && !vectorsByLength.has(alt.values.length)) {
+            vectorsByLength.set(alt.values.length, alt.values);
+          }
+        })
+      );
+    }
+
+    const scored: VectorSearchMatch[] = [];
+    for (const data of candidates) {
+      const chunkVec = data.embedding!;
+      const chunkTextStr = data.text!;
+      const matchingQueryVec = vectorsByLength.get(chunkVec.length);
+
+      if (matchingQueryVec && (chunkVec.length !== localQueryVec.length || data.embeddingModel === 'local-hash-256')) {
+        const similarity = cosineSimilarity(matchingQueryVec, chunkVec);
+        if (similarity >= 0.28) {
+          scored.push({
+            title: data.title || 'Saved Note',
+            subject: data.subject || 'General',
+            text: chunkTextStr,
+            similarity,
+          });
+        }
+        continue;
+      }
+
+      // Dimension mismatch fallback: compute local-hash + lexical keyword similarity on chunk text
+      const localChunkVec = buildLocalHashEmbedding(chunkTextStr);
+      const localSim = cosineSimilarity(localQueryVec, localChunkVec);
+      const docKeywords =
+        Array.isArray(data.keywords) && data.keywords.length > 0
+          ? data.keywords
+          : extractVectorKeywords(chunkTextStr, data.title, data.subject, 24);
+      const kwSim = computeKeywordOverlap(queryKeywords, docKeywords);
+      const blendedSimilarity = Number((0.65 * localSim + 0.35 * kwSim).toFixed(4));
+
+      if (blendedSimilarity >= 0.22 || (kwSim >= 0.25 && blendedSimilarity >= 0.16)) {
         scored.push({
           title: data.title || 'Saved Note',
           subject: data.subject || 'General',
-          text: data.text,
-          similarity,
+          text: chunkTextStr,
+          similarity: blendedSimilarity,
         });
       }
-    });
+    }
 
     return scored.sort((a, b) => b.similarity - a.similarity).slice(0, topK);
   } catch (err) {
@@ -261,28 +439,35 @@ export async function searchUserNoteVectors(
   }
 }
 
+export interface LibrarySyncProgress {
+  processed: number;
+  total: number;
+  notesIndexed: number;
+  chunksSaved: number;
+}
+
 /**
- * Vectorizes existing Firestore library notes (user's own notes + published notes with extracted text)
- * into users/{userId}/noteVectors so voice queries match uploaded study notes too.
+ * Vectorizes ALL eligible unindexed Firestore library notes (user's own notes + published notes)
+ * into `users/{userId}/noteVectors` using lightweight `noteVectorMeta` manifests so existing
+ * large embedding vectors never need to be downloaded during sync.
  */
-export async function syncLibraryNotesToVectors(userId: string): Promise<{
+export async function syncLibraryNotesToVectors(
+  userId: string,
+  options?: { onProgress?: (progress: LibrarySyncProgress) => void }
+): Promise<{
   notesIndexed: number;
   chunksSaved: number;
   totalVectors: number;
 }> {
-  const existingVectorsSnap = await getDocs(collection(db, 'users', userId, 'noteVectors'));
-  const indexedNoteIds = new Set<string>();
-  existingVectorsSnap.docs.forEach((d) => {
-    const noteId = (d.data() as { noteId?: string }).noteId;
-    if (noteId) indexedNoteIds.add(noteId);
-  });
-
-  const [ownSnap, pubSnap] = await Promise.all([
+  const [metaSnap, ownSnap, pubSnap] = await Promise.all([
+    getDocs(collection(db, 'users', userId, 'noteVectorMeta')),
     getDocs(query(collection(db, 'notes'), where('uploadedBy', '==', userId))),
     getDocs(query(collection(db, 'notes'), where('status', '==', 'published'))),
   ]);
 
+  const indexedNoteIds = new Set<string>(metaSnap.docs.map((d) => d.id));
   const candidates = new Map<string, { title: string; subject: string; description?: string }>();
+
   [...ownSnap.docs, ...pubSnap.docs].forEach((d) => {
     if (candidates.has(d.id) || indexedNoteIds.has(d.id)) return;
     const data = d.data() as { title?: string; subject?: string; description?: string };
@@ -293,35 +478,65 @@ export async function syncLibraryNotesToVectors(userId: string): Promise<{
     });
   });
 
+  const candidateEntries = Array.from(candidates.entries());
+  const total = candidateEntries.length;
+  let processed = 0;
   let notesIndexed = 0;
   let chunksSaved = 0;
 
-  for (const [noteId, meta] of Array.from(candidates.entries())) {
-    if (notesIndexed >= 12) break;
+  for (const [noteId, meta] of candidateEntries) {
+    processed++;
+
+    // Backfill manifest for notes indexed before `noteVectorMeta` existed (limit(1) check, no full scan)
+    const legacyCheck = await getDocs(
+      query(collection(db, 'users', userId, 'noteVectors'), where('noteId', '==', noteId), limit(1))
+    );
+    if (!legacyCheck.empty) {
+      const firstDoc = legacyCheck.docs[0].data() as { embeddingModel?: string };
+      await writeBatch(db)
+        .set(doc(db, 'users', userId, 'noteVectorMeta', noteId), {
+          noteId,
+          title: meta.title,
+          subject: meta.subject,
+          chunkCount: 1,
+          embeddingModel: firstDoc.embeddingModel || 'legacy',
+          updatedAt: serverTimestamp(),
+        })
+        .commit()
+        .catch(() => {});
+      options?.onProgress?.({ processed, total, notesIndexed, chunksSaved });
+      continue;
+    }
+
     const inlineDesc = (meta.description || '').trim();
     const resolvedText =
       inlineDesc.length >= 30
         ? inlineDesc
         : (await getNoteExtractedText(noteId, meta.description)).trim();
-    if (resolvedText.length < 30) continue;
 
-    const saved = await vectorizeAndSaveNote(
-      userId,
-      noteId,
-      meta.title,
-      meta.subject,
-      resolvedText
-    );
-    if (saved > 0) {
-      notesIndexed++;
-      chunksSaved += saved;
+    if (resolvedText.length >= 30) {
+      const saved = await vectorizeAndSaveNote(
+        userId,
+        noteId,
+        meta.title,
+        meta.subject,
+        resolvedText
+      );
+      if (saved > 0) {
+        notesIndexed++;
+        chunksSaved += saved;
+      }
     }
+
+    options?.onProgress?.({ processed, total, notesIndexed, chunksSaved });
   }
+
+  const countSnap = await getCountFromServer(collection(db, 'users', userId, 'noteVectors'));
 
   return {
     notesIndexed,
     chunksSaved,
-    totalVectors: existingVectorsSnap.size + chunksSaved,
+    totalVectors: countSnap.data().count,
   };
 }
 

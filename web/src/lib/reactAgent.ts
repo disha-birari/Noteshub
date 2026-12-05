@@ -253,9 +253,10 @@ export async function runVoiceReActAgent(params: {
   );
 
   // STEP 2: Vector Search across user's stored note embeddings
+  const cleanSummary = (parsed.summary || transcript.slice(0, 300)).replace(/[#*`>_]/g, ' ');
   const relatedNotes = await searchUserNoteVectors(
     userId,
-    `${detectedSubject} ${parsed.summary || transcript.slice(0, 300)}`,
+    `${detectedSubject} ${cleanSummary}`,
     3,
     excludeNoteId
   );

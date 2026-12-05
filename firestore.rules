@@ -239,6 +239,11 @@ service cloud.firestore {
       match /noteVectors/{chunkId} {
         allow read, write: if isOwner(userId);
       }
+
+      // User Vectorization Manifest Subcollection (lightweight indexed-note tracker)
+      match /noteVectorMeta/{noteId} {
+        allow read, write: if isOwner(userId);
+      }
     }
 
     // Admins Collection (managed exclusively via Console / Admin SDK)
