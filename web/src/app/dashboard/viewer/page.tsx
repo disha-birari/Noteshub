@@ -101,6 +101,7 @@ function DocumentViewerStudioContent() {
   const [reviewIdx, setReviewIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [generatingCards, setGeneratingCards] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Timestamped Voice Notes states
   const [voiceNotes, setVoiceNotes] = useState<VoiceNoteRecord[]>([]);
@@ -282,19 +283,23 @@ function DocumentViewerStudioContent() {
     }
   };
 
-  const dueCards = cards.filter((c) => (c.dueAtMs || 0) <= Date.now());
+  const dueCards = cards.filter((c) => (c.dueAtMs || 0) <= nowMs);
   const activeReviewList = dueCards.length > 0 ? dueCards : cards;
   const activeCard = activeReviewList[reviewIdx % Math.max(1, activeReviewList.length)];
-  const deckStats = getDeckDueStats({
-    id: noteId,
-    title: note?.title || '',
-    subject: note?.subject || '',
-    cards,
-  });
+  const deckStats = getDeckDueStats(
+    {
+      id: noteId,
+      title: note?.title || '',
+      subject: note?.subject || '',
+      cards,
+    },
+    nowMs
+  );
 
   const handleGradeCard = async (quality: SM2Quality) => {
     if (!user || !activeCard) return;
     await saveDeckCardReview(user.uid, noteId, activeCard.id, quality);
+    setNowMs(Date.now());
     setFlipped(false);
     setReviewIdx((idx) => (idx + 1 >= activeReviewList.length ? 0 : idx + 1));
     toast.success(

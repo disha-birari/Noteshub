@@ -55,7 +55,7 @@ export default function StudyAnalyticsCharts({
 
     activities.forEach((act) => {
       if (act.type !== 'focus_session' || (act.mode || 'study') !== 'study') return;
-      const ms = act.timestamp?.seconds ? act.timestamp.seconds * 1000 : Date.now();
+      const ms = act.timestamp?.seconds ? act.timestamp.seconds * 1000 : today.getTime();
       const d = new Date(ms);
       const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
       const bucket = dayMap.get(key);
