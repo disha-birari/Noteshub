@@ -29,17 +29,20 @@ export default function AIPage() {
     let active = true;
     const cacheKey = `ai_tutor_chat_${user.uid}`;
 
-    try {
-      const cached = localStorage.getItem(cacheKey);
-      if (cached) {
-        const parsed = JSON.parse(cached) as ChatMessage[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setMessages(parsed);
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const cached = localStorage.getItem(cacheKey);
+        if (cached) {
+          const parsed = JSON.parse(cached) as ChatMessage[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setMessages(parsed);
+          }
         }
+      } catch {
+        // Ignore invalid cache
       }
-    } catch {
-      // Ignore invalid cache
-    }
+    });
 
     getDoc(doc(db, 'users', user.uid, 'aiChats', 'default'))
       .then((snap) => {
