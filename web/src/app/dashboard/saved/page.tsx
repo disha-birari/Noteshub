@@ -10,6 +10,10 @@ import { Bookmark, ExternalLink, Trash2, Loader2, Search, X } from 'lucide-react
 import { pruneMissingNoteReferences, toggleBookmark } from '@/lib/engagement';
 import { useMounted } from '@/hooks/useMounted';
 import { matchesTokenInText } from '@/lib/noteUtils';
+import {
+  cacheSavedNotesOffline,
+  getCachedSavedNotesOffline,
+} from '@/lib/offlineCache';
 
 interface SavedNoteItem {
   id: string;
@@ -36,6 +40,13 @@ export default function SavedNotesPage() {
     if (!user || !mounted) return;
     let active = true;
 
+    void getCachedSavedNotesOffline<SavedNoteItem>(user.uid).then((cached) => {
+      if (active && cached && typeof navigator !== 'undefined' && !navigator.onLine) {
+        setSavedNotes(cached);
+        setLoadingData(false);
+      }
+    });
+
     const unsubscribe = onSnapshot(
       collection(db, 'users', user.uid, 'bookmarks'),
       (snapshot) => {
@@ -45,17 +56,30 @@ export default function SavedNotesPage() {
         }));
         setSavedNotes(notes);
         setLoadingData(false);
+        void cacheSavedNotesOffline(user.uid, notes);
 
-        if (notes.length > 0) {
+        if (notes.length > 0 && (typeof navigator === 'undefined' || navigator.onLine)) {
           void pruneMissingNoteReferences(
             user.uid,
             notes.map((n) => n.id)
           ).then((missingIds) => {
             if (active && missingIds.size > 0) {
-              setSavedNotes((prev) => prev.filter((n) => !missingIds.has(n.id)));
+              setSavedNotes((prev) => {
+                const filtered = prev.filter((n) => !missingIds.has(n.id));
+                void cacheSavedNotesOffline(user.uid, filtered);
+                return filtered;
+              });
             }
           });
         }
+      },
+      () => {
+        void getCachedSavedNotesOffline<SavedNoteItem>(user.uid).then((cached) => {
+          if (active && cached) {
+            setSavedNotes(cached);
+          }
+          if (active) setLoadingData(false);
+        });
       }
     );
 

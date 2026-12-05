@@ -32,6 +32,7 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import Sidebar from '@/components/Sidebar';
+import { confirmAction } from '@/components/ConfirmDialogProvider';
 import StudyAnalyticsCharts, { AnalyticsActivityRecord } from '@/components/StudyAnalyticsCharts';
 import UploadNoteModal from '@/components/UploadNoteModal';
 import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
@@ -314,9 +315,16 @@ export default function DashboardPage() {
   };
 
   const handleResetProgress = async () => {
-    if (window.confirm("Are you sure you want to reset your curriculum progress? This will clear all confidence meters.")) {
+    const ok = await confirmAction({
+      title: 'Reset Curriculum Progress?',
+      description: 'Are you sure you want to reset your curriculum progress? This will clear all confidence meters.',
+      confirmLabel: 'Reset Progress',
+      destructive: true,
+    });
+    if (ok) {
       const resetList = await resetCurriculumProgress(user.uid, userData?.branch || 'cse', userData?.semester || '1');
       setSubjects(resetList);
+      toast.success('Curriculum progress reset.');
     }
   };
 

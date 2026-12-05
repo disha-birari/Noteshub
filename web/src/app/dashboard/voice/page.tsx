@@ -313,7 +313,9 @@ export default function VoiceAssistantPage() {
         transcriptDoc.id,
         `Lecture: ${subjectHint.trim() || 'General'}`,
         subjectHint.trim() || 'General',
-        finalTranscript
+        finalTranscript,
+        24,
+        'transcript'
       );
       setVectorsSaved(savedChunks);
       if (savedChunks > 0) {

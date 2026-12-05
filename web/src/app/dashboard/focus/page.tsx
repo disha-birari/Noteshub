@@ -8,6 +8,7 @@ import { useMounted } from '@/hooks/useMounted';
 import { db } from '@/lib/firebase';
 import { collection, addDoc, serverTimestamp, onSnapshot, query, where } from 'firebase/firestore';
 import { updateActivityStats } from '@/lib/curriculumData';
+import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 import {
   AmbientChannel,
@@ -27,7 +28,9 @@ import {
   Music,
   CloudRain,
   Coffee,
-  Loader2
+  Loader2,
+  Moon,
+  Sun
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 
@@ -39,6 +42,7 @@ const FOCUS_DURATIONS = {
 
 export default function FocusPage() {
   const { user, loading } = useAuth();
+  const { resolvedTheme, setTheme } = useTheme();
   const router = useRouter();
   const mounted = useMounted();
 
@@ -317,9 +321,20 @@ export default function FocusPage() {
             <p className="text-sm text-[#575752]">Distraction-free Pomodoro intervals and ambient sound mixer.</p>
           </div>
           
-          <div className="px-3.5 py-2 bg-white border border-[#E5E5DF] text-[#141413] text-xs font-mono font-medium rounded-lg inline-flex items-center gap-2 shrink-0">
-            <Flame size={14} className="text-[#B45309]" />
-            Sessions Completed: {completedSessions}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+              className="px-3 py-2 bg-white border border-[#E5E5DF] text-[#141413] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+              title="Toggle night mode"
+            >
+              {resolvedTheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+              {resolvedTheme === 'dark' ? 'Day' : 'Night'}
+            </button>
+            <div className="px-3.5 py-2 bg-white border border-[#E5E5DF] text-[#141413] text-xs font-mono font-medium rounded-lg inline-flex items-center gap-2">
+              <Flame size={14} className="text-[#B45309]" />
+              Sessions Completed: {completedSessions}
+            </div>
           </div>
         </header>
 

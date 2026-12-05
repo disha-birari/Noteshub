@@ -1,27 +1,38 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { Send, Sparkles, User, Bot, Loader2, Trash2 } from 'lucide-react';
+import { Send, Sparkles, User, Bot, Loader2, Trash2, BookOpen, ExternalLink, RefreshCw } from 'lucide-react';
 import Sidebar from '@/components/Sidebar';
 import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { useAuth } from '@/hooks/useAuth';
 import { generateAI } from '@/lib/aiClient';
+import {
+  searchUserNoteVectors,
+  syncLibraryNotesToVectors,
+  VectorSearchMatch,
+} from '@/lib/voiceAndVector';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { toast } from 'sonner';
 
 interface ChatMessage {
   role: string;
   parts: string;
+  citations?: VectorSearchMatch[];
 }
 
 const MAX_PERSISTED_MESSAGES = 60;
 
 export default function AIPage() {
   const { user } = useAuth();
+  const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [askLibrary, setAskLibrary] = useState(true);
+  const [syncingLibrary, setSyncingLibrary] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -107,6 +118,23 @@ export default function AIPage() {
     }
   };
 
+  const handleSyncLibrary = async () => {
+    if (!user || syncingLibrary) return;
+    setSyncingLibrary(true);
+    try {
+      const res = await syncLibraryNotesToVectors(user.uid);
+      toast.success(
+        res.notesIndexed > 0
+          ? `Indexed ${res.notesIndexed} library note(s) for RAG chat.`
+          : 'All library notes are already indexed for RAG search.'
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Library indexing failed.');
+    } finally {
+      setSyncingLibrary(false);
+    }
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const promptText = input.trim();
@@ -120,12 +148,37 @@ export default function AIPage() {
     void persistMessages(updatedWithUser);
 
     try {
+      let citations: VectorSearchMatch[] = [];
+      let systemInstruction: string | undefined;
+
+      if (askLibrary && user) {
+        citations = await searchUserNoteVectors(user.uid, promptText, 4);
+        if (citations.length > 0) {
+          const contextBlocks = citations
+            .map(
+              (c, idx) =>
+                `[Source ${idx + 1}: ${c.title} (${c.subject})]\n${c.text.slice(0, 1200)}`
+            )
+            .join('\n\n');
+          systemInstruction = `The student toggled "Ask My Library". Ground your answer primarily in these retrieved excerpts from their uploaded notes and lecture transcripts, and mention which source title supports key facts:\n\n${contextBlocks}`;
+        }
+      }
+
       const result = await generateAI({
         type: 'chat',
         message: promptText,
         history: messages.map((m) => ({ role: m.role, text: m.parts })),
+        ...(systemInstruction ? { systemInstruction } : {}),
       });
-      const updatedWithModel = [...updatedWithUser, { role: 'model', parts: String(result) }];
+
+      const updatedWithModel = [
+        ...updatedWithUser,
+        {
+          role: 'model',
+          parts: String(result),
+          ...(citations.length > 0 ? { citations } : {}),
+        },
+      ];
       setMessages(updatedWithModel);
       void persistMessages(updatedWithModel);
     } catch (err: unknown) {
@@ -157,14 +210,39 @@ export default function AIPage() {
               <p className="text-xs text-[#575752]">Structured explanations · Overview, comparison tables &amp; exam takeaways</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleClearChat()}
-            className="px-3 py-1.5 rounded-lg border border-[#E5E5DF] bg-white text-xs font-medium text-[#575752] hover:text-[#BE123C] hover:border-[#FECDD3] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Clear conversation"
-          >
-            <Trash2 size={14} /> Clear
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAskLibrary((v) => !v)}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                askLibrary
+                  ? 'bg-[#EEF2FF] text-[#1D4ED8] border-[#C7D2FE]'
+                  : 'bg-white text-[#575752] border-[#E5E5DF] hover:text-[#141413]'
+              }`}
+              title="Ground AI answers in your uploaded PDFs and lecture transcripts"
+            >
+              <BookOpen size={13} />
+              Ask My Library: {askLibrary ? 'ON' : 'OFF'}
+            </button>
+            <button
+              type="button"
+              disabled={syncingLibrary}
+              onClick={() => void handleSyncLibrary()}
+              className="px-2.5 py-1.5 rounded-lg border border-[#E5E5DF] bg-white text-xs font-medium text-[#575752] hover:text-[#141413] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              title="Index all uploaded library notes into vector search"
+            >
+              <RefreshCw size={13} className={syncingLibrary ? 'animate-spin' : ''} />
+              {syncingLibrary ? 'Indexing...' : 'Sync Notes'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleClearChat()}
+              className="px-3 py-1.5 rounded-lg border border-[#E5E5DF] bg-white text-xs font-medium text-[#575752] hover:text-[#BE123C] hover:border-[#FECDD3] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Clear conversation"
+            >
+              <Trash2 size={14} /> Clear
+            </button>
+          </div>
         </header>
 
         {/* Centered Editorial Conversation Column */}
@@ -231,7 +309,40 @@ export default function AIPage() {
                     {msg.role === 'user' ? (
                       msg.parts
                     ) : (
-                      <StructuredAIResponse content={msg.parts} showCopyButton />
+                      <div className="space-y-3">
+                        <StructuredAIResponse content={msg.parts} showCopyButton />
+                        {Array.isArray(msg.citations) && msg.citations.length > 0 && (
+                          <div className="pt-3 border-t border-[#E5E5DF] space-y-1.5">
+                            <span className="text-[10px] font-mono uppercase tracking-wider text-[#8A8A83] block">
+                              Cited Library Sources
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {msg.citations.map((cit, cIdx) => (
+                                <button
+                                  key={cIdx}
+                                  type="button"
+                                  onClick={() => {
+                                    if (cit.sourceType === 'transcript' || !cit.noteId) {
+                                      router.push('/dashboard/voice');
+                                    } else {
+                                      router.push(`/dashboard/viewer?noteId=${cit.noteId}`);
+                                    }
+                                  }}
+                                  className="px-2.5 py-1 rounded-md bg-[#EEF2FF] hover:bg-[#E0E7FF] border border-[#C7D2FE] text-[11px] font-semibold text-[#1D4ED8] inline-flex items-center gap-1 cursor-pointer"
+                                  title={cit.text.slice(0, 140)}
+                                >
+                                  <BookOpen size={11} />
+                                  <span className="truncate max-w-[180px]">{cit.title}</span>
+                                  <span className="text-[10px] opacity-75">
+                                    ({Math.round(cit.similarity * 100)}%)
+                                  </span>
+                                  <ExternalLink size={10} />
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 </motion.div>

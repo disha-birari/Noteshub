@@ -17,6 +17,7 @@ import {
 export interface NoteVectorChunk {
   id: string;
   noteId: string;
+  sourceType?: 'note' | 'transcript';
   title: string;
   subject: string;
   text: string;
@@ -26,6 +27,8 @@ export interface NoteVectorChunk {
 }
 
 export interface VectorSearchMatch {
+  noteId?: string;
+  sourceType?: 'note' | 'transcript';
   title: string;
   subject: string;
   text: string;
@@ -258,7 +261,8 @@ export async function vectorizeAndSaveNote(
   title: string,
   subject: string,
   text: string,
-  maxChunks: number = 24
+  maxChunks: number = 24,
+  sourceType: 'note' | 'transcript' = 'note'
 ): Promise<number> {
   const chunks = chunkText(text, 240).slice(0, maxChunks);
   if (chunks.length === 0) return 0;
@@ -303,6 +307,7 @@ export async function vectorizeAndSaveNote(
     const chunkId = `${noteId}_chunk_${item.idx}`;
     batch.set(doc(db, 'users', userId, 'noteVectors', chunkId), {
       noteId,
+      sourceType,
       title,
       subject,
       text: item.text,
@@ -403,6 +408,8 @@ export async function searchUserNoteVectors(
         const similarity = cosineSimilarity(matchingQueryVec, chunkVec);
         if (similarity >= 0.28) {
           scored.push({
+            noteId: data.noteId,
+            sourceType: data.sourceType,
             title: data.title || 'Saved Note',
             subject: data.subject || 'General',
             text: chunkTextStr,
@@ -424,6 +431,8 @@ export async function searchUserNoteVectors(
 
       if (blendedSimilarity >= 0.22 || (kwSim >= 0.25 && blendedSimilarity >= 0.16)) {
         scored.push({
+          noteId: data.noteId,
+          sourceType: data.sourceType,
           title: data.title || 'Saved Note',
           subject: data.subject || 'General',
           text: chunkTextStr,

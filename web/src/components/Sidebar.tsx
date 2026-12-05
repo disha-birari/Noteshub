@@ -19,7 +19,12 @@ import {
   ShieldCheck,
   Mic,
   Activity,
+  Search,
+  Sun,
+  Moon,
 } from 'lucide-react';
+import { useTheme } from 'next-themes';
+import { openCommandPalette } from '@/components/CommandPalette';
 import { signOut } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 import { useAuth } from '@/hooks/useAuth';
@@ -63,6 +68,7 @@ const Sidebar = () => {
   const router = useRouter();
   const pathname = usePathname();
   const { user } = useAuth();
+  const { resolvedTheme, setTheme } = useTheme();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [verifiedAdminUid, setVerifiedAdminUid] = useState<string | null>(null);
 
@@ -166,6 +172,23 @@ const Sidebar = () => {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5 scrollbar-none">
+          <button
+            type="button"
+            onClick={() => {
+              setIsMobileOpen(false);
+              openCommandPalette();
+            }}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-[#E5E5DF] text-xs text-[#575752] hover:border-[#1D4ED8] transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2 font-medium">
+              <Search size={14} className="text-[#8A8A83]" />
+              Quick Jump...
+            </span>
+            <kbd className="px-1.5 py-0.5 rounded bg-[#F1F1EC] text-[10px] font-mono text-[#8A8A83]">
+              Ctrl K
+            </kbd>
+          </button>
+
           {NAV_GROUPS.filter((group) => group.label !== 'Moderation' || isAdmin).map((group) => (
             <div key={group.label} className="space-y-1">
               <div className="px-3 pb-1 text-[11px] font-semibold text-[#8A8A83] tracking-wide">
@@ -215,6 +238,15 @@ const Sidebar = () => {
               </div>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+            className="w-full flex items-center justify-center gap-2 px-2.5 py-1.5 rounded-lg border border-[#E5E5DF] bg-white text-xs font-medium text-[#575752] hover:text-[#141413] transition-colors cursor-pointer"
+          >
+            {resolvedTheme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
+            {resolvedTheme === 'dark' ? 'Light Mode' : 'Night Mode'}
+          </button>
 
           <div className="grid grid-cols-2 gap-1.5">
             <button

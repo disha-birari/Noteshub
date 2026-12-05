@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
 import { db } from '@/lib/firebase';
+import { confirmAction } from '@/components/ConfirmDialogProvider';
+import { toast } from 'sonner';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { cacheUserProfile, resetCurriculumProgress } from '@/lib/curriculumData';
 import { Settings, Save, RotateCcw, Check, Loader2, User } from 'lucide-react';
@@ -110,9 +112,16 @@ export default function SettingsPage() {
 
   const handleResetProgress = async () => {
     if (!user) return;
-    if (window.confirm('Reset all curriculum confidence meters for your current semester?')) {
+    const ok = await confirmAction({
+      title: 'Reset Curriculum Progress?',
+      description: 'Reset all curriculum confidence meters for your current semester?',
+      confirmLabel: 'Reset Progress',
+      destructive: true,
+    });
+    if (ok) {
       await resetCurriculumProgress(user.uid, branch, semester);
       setSavedMessage('Curriculum progress reset for current semester.');
+      toast.success('Curriculum progress reset for current semester.');
     }
   };
 

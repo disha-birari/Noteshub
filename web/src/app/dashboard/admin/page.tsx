@@ -9,6 +9,7 @@ import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
 import UniversitySelect from '@/components/UniversitySelect';
 import { verifyRealUniversity } from '@/lib/universities';
 import { db } from '@/lib/firebase';
+import { confirmAction } from '@/components/ConfirmDialogProvider';
 import { toast } from 'sonner';
 import { collection, doc, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { checkIsAdminRole, deleteNoteCompletely, openProtectedNote, uploadFile } from '@/lib/storage';
@@ -314,9 +315,16 @@ export default function AdminUploadPage() {
   };
 
   const handleDeleteNote = async (note: CloudNote) => {
-    if (!window.confirm(`Delete "${note.title}" from Cloud Firestore & Storage?`)) return;
+    const ok = await confirmAction({
+      title: 'Delete Note Permanently?',
+      description: `Delete "${note.title}" from Cloud Firestore & Storage? This cannot be undone.`,
+      confirmLabel: 'Delete Note',
+      destructive: true,
+    });
+    if (!ok) return;
     try {
       await deleteNoteCompletely(note.id, note.filePath);
+      toast.success(`Deleted "${note.title}".`);
     } catch (err) {
       console.error('Failed to delete note:', err);
       toast.error('Failed to delete note. Check your admin permissions and try again.');
@@ -363,7 +371,12 @@ export default function AdminUploadPage() {
 
   const handlePublishAllPending = async () => {
     if (!user || pendingModerationNotes.length === 0 || publishingAll) return;
-    if (!window.confirm(`Approve and publish all ${pendingModerationNotes.length} pending / legacy notes?`)) return;
+    const ok = await confirmAction({
+      title: 'Publish All Pending Notes?',
+      description: `Approve and publish all ${pendingModerationNotes.length} pending / legacy notes to students?`,
+      confirmLabel: 'Publish All',
+    });
+    if (!ok) return;
     setPublishingAll(true);
     try {
       await Promise.all(

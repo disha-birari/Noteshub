@@ -1,0 +1,16 @@
+{
+  "name": "Noteshub — Academic Study Workspace",
+  "short_name": "Noteshub",
+  "description": "Academic notes, AI study workspace, SM-2 flashcards, and voice lecture assistant.",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#f6f6f3",
+  "theme_color": "#141413",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "256x256",
+      "type": "image/x-icon"
+    }
+  ]
+}

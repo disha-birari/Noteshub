@@ -7,6 +7,10 @@ import {
   serverTimestamp,
   setDoc,
 } from 'firebase/firestore';
+import {
+  cacheFlashcardDecksOffline,
+  getCachedFlashcardDecksOffline,
+} from './offlineCache';
 
 export type SM2Quality = 1 | 2 | 3 | 4 | 5;
 
@@ -202,16 +206,27 @@ export function subscribeUserFlashcardDecks(
   userId: string,
   onChange: (decks: SM2Deck[]) => void
 ) {
+  void getCachedFlashcardDecksOffline<SM2Deck>(userId).then((cached) => {
+    if (cached && cached.length > 0 && typeof navigator !== 'undefined' && !navigator.onLine) {
+      onChange(cached);
+    }
+  });
+
   return onSnapshot(
     collection(db, 'users', userId, 'flashcardDecks'),
     (snap) => {
-      onChange(
-        snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<SM2Deck, 'id'>),
-        }))
-      );
+      const decks = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<SM2Deck, 'id'>),
+      }));
+      void cacheFlashcardDecksOffline(userId, decks);
+      onChange(decks);
     },
-    (err) => console.warn('Could not subscribe to SM-2 flashcard decks:', err)
+    (err) => {
+      console.warn('Could not subscribe to SM-2 flashcard decks:', err);
+      void getCachedFlashcardDecksOffline<SM2Deck>(userId).then((cached) => {
+        if (cached) onChange(cached);
+      });
+    }
   );
 }

@@ -31,6 +31,8 @@ import {
 } from '@/lib/engagement';
 import { Subject, subscribeCurriculumProgress } from '@/lib/curriculumData';
 import { deleteNoteCompletely } from '@/lib/storage';
+import { confirmAction } from '@/components/ConfirmDialogProvider';
+import { toast } from 'sonner';
 import {
   getDeckDueStats,
   SM2Deck,
@@ -355,25 +357,38 @@ function LibraryContent() {
   }, [user, mounted]);
 
   const handleDelete = async (note: LibraryNote) => {
-    if (
-      window.confirm(
-        'Are you sure you want to delete this note from the library? This will delete the raw file permanently.'
-      )
-    ) {
+    const ok = await confirmAction({
+      title: 'Delete Note Permanently?',
+      description: 'Are you sure you want to delete this note from the library? This will delete the raw file permanently.',
+      confirmLabel: 'Delete Note',
+      destructive: true,
+    });
+    if (ok) {
       try {
         await deleteNoteCompletely(note.id, note.filePath);
+        toast.success('Note deleted from library.');
       } catch (error) {
         console.error('Error deleting note:', error);
+        toast.error('Failed to delete note.');
       }
     }
   };
 
   const handleRemoveBookmark = async (noteId: string) => {
-    if (user && window.confirm('Remove this note from your Saved Bookmarks?')) {
+    if (!user) return;
+    const ok = await confirmAction({
+      title: 'Remove Bookmark?',
+      description: 'Remove this note from your Saved Bookmarks?',
+      confirmLabel: 'Remove',
+      destructive: true,
+    });
+    if (ok) {
       try {
         await toggleBookmark(user.uid, noteId, {});
+        toast.success('Bookmark removed.');
       } catch (error) {
         console.error('Error removing bookmark:', error);
+        toast.error('Failed to remove bookmark.');
       }
     }
   };
