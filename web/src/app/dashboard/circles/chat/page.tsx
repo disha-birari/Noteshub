@@ -7,11 +7,13 @@ import Sidebar from '@/components/Sidebar';
 import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { generateAI } from '@/lib/aiClient';
 import { openProtectedNote } from '@/lib/storage';
+import { toast } from 'sonner';
 import { 
   Send, 
   Users, 
   ArrowLeft, 
   MoreVertical, 
+  Copy,
   FileText, 
   Loader2,
   MessageSquare,
@@ -42,6 +44,8 @@ import { formatDistanceToNow } from 'date-fns';
 interface CircleDetail {
   id: string;
   name: string;
+  branch?: string;
+  semester?: string;
   memberCount?: number;
 }
 
@@ -77,6 +81,7 @@ function CircleChatContent() {
   const [loading, setLoading] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [messageLimit, setMessageLimit] = useState(40);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   // Live Typing States
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
@@ -247,7 +252,7 @@ function CircleChatContent() {
   // AI Catch Up Chat Summarizer
   const handleCatchUpSummary = async () => {
     if (messages.length === 0) {
-      alert("No messages to summarize yet!");
+      toast.warning('No messages to summarize yet!');
       return;
     }
 
@@ -303,12 +308,13 @@ function CircleChatContent() {
             <div>
               <h2 className="font-semibold text-sm text-[#141413] leading-tight">{circle.name}</h2>
               <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#8A8A83] mt-0.5">
-                <Users size={11} /> {circle.memberCount || 1} Members Online
+                <Users size={11} /> {circle.memberCount || 1}{' '}
+                {(circle.memberCount || 1) === 1 ? 'Member Joined' : 'Members Joined'}
               </div>
             </div>
           </div>
           
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 relative">
             {/* Catch Up AI summary button */}
             <button
               onClick={handleCatchUpSummary}
@@ -318,9 +324,55 @@ function CircleChatContent() {
               <Sparkles size={13} />
               Catch Up
             </button>
-            <button className="w-9 h-9 rounded-lg flex items-center justify-center text-[#8A8A83] hover:bg-[#F1F1EC] transition-colors cursor-pointer">
+            <button
+              type="button"
+              onClick={() => setIsMenuOpen((prev) => !prev)}
+              aria-label="Circle options"
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-[#8A8A83] hover:bg-[#F1F1EC] hover:text-[#141413] transition-colors cursor-pointer"
+            >
               <MoreVertical size={17} />
             </button>
+
+            {isMenuOpen && (
+              <div className="absolute right-0 top-11 w-52 bg-white border border-[#E5E5DF] rounded-xl shadow-lg py-1.5 z-30">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    void handleCatchUpSummary();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#141413] hover:bg-[#F6F6F3] flex items-center gap-2 cursor-pointer"
+                >
+                  <Sparkles size={14} className="text-[#1D4ED8]" />
+                  AI Catch-Up Summary
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    const info = `${circle.name} (${circle.branch?.toUpperCase() || 'ALL'} · Sem ${circle.semester || '1'})`;
+                    void navigator.clipboard.writeText(info);
+                    toast.success('Circle info copied to clipboard.');
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#141413] hover:bg-[#F6F6F3] flex items-center gap-2 cursor-pointer"
+                >
+                  <Copy size={14} className="text-[#575752]" />
+                  Copy Circle Info
+                </button>
+                <div className="my-1 border-t border-[#E5E5DF]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    router.push('/dashboard/circles');
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#575752] hover:bg-[#F6F6F3] flex items-center gap-2 cursor-pointer"
+                >
+                  <ArrowLeft size={14} />
+                  Back to All Circles
+                </button>
+              </div>
+            )}
           </div>
         </header>
 

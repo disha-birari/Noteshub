@@ -19,6 +19,9 @@ import {
 } from 'lucide-react';
 import BookLoader from '@/components/BookLoader';
 import BrandLogo from '@/components/BrandLogo';
+import UniversitySelect from '@/components/UniversitySelect';
+import { verifyRealUniversity } from '@/lib/universities';
+import { toast } from 'sonner';
 
 const BRANCHES = [
   { id: 'cse', title: 'Computer Science Engineering', subtitle: 'CSE, IT, Software Systems', code: 'CSE', Icon: Cpu },
@@ -51,6 +54,7 @@ export default function QuestionnairePage() {
   const [branch, setBranch] = useState('');
   const [semester, setSemester] = useState('');
   const [year, setYear] = useState('');
+  const [university, setUniversity] = useState('');
   const [loading, setLoading] = useState(false);
   const [showBookLoader, setShowBookLoader] = useState(false);
 
@@ -60,7 +64,7 @@ export default function QuestionnairePage() {
   const handleNext = () => {
     if (step === 1 && !branch) return;
     if (step === 2 && !year) return;
-    if (step === 3 && !semester) return;
+    if (step === 3 && (!semester || !university.trim())) return;
 
     if (step < 3) {
       setStep(step + 1);
@@ -81,12 +85,24 @@ export default function QuestionnairePage() {
 
     setLoading(true);
     try {
+      let verifiedUniversity = university.trim();
+      if (verifiedUniversity) {
+        const check = await verifyRealUniversity(verifiedUniversity);
+        if (!check.valid) {
+          toast.error(check.message || 'Please select a valid university from the list.');
+          setLoading(false);
+          return;
+        }
+        verifiedUniversity = check.canonicalName || verifiedUniversity;
+      }
+
       await setDoc(
         doc(db, 'users', user.uid),
         {
           branch,
           semester,
           year,
+          ...(verifiedUniversity ? { university: verifiedUniversity } : {}),
           onboardingCompleted: true,
           updatedAt: new Date().toISOString(),
         },
@@ -99,7 +115,7 @@ export default function QuestionnairePage() {
       }, 2200);
     } catch (error) {
       console.error('Error saving questionnaire data:', error);
-      alert('Failed to save data. Please check your Firestore security rules.');
+      toast.error('Failed to save data. Please check your Firestore security rules.');
       setLoading(false);
     }
   };
@@ -313,6 +329,17 @@ export default function QuestionnairePage() {
                     );
                   })}
                 </div>
+
+                <div className="pt-2 space-y-1.5">
+                  <label className="text-xs font-semibold text-[#141413] block">
+                    University / Campus <span className="text-[#BE123C]">*</span>
+                  </label>
+                  <UniversitySelect
+                    value={university}
+                    onChange={setUniversity}
+                    placeholder="Search or select your university..."
+                  />
+                </div>
               </div>
             )}
 
@@ -333,7 +360,7 @@ export default function QuestionnairePage() {
                   loading ||
                   (step === 1 && !branch) ||
                   (step === 2 && !year) ||
-                  (step === 3 && !semester)
+                  (step === 3 && (!semester || !university.trim()))
                 }
                 className="h-10 px-6 rounded-lg text-xs font-semibold text-white bg-[#141413] hover:bg-[#272725] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer"
               >

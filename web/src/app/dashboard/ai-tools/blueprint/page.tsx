@@ -17,6 +17,7 @@ import {
 } from 'firebase/firestore';
 import { updateUnitProgress, resolveUserProfile } from '@/lib/curriculumData';
 import { generateAI } from '@/lib/aiClient';
+import { toast } from 'sonner';
 import { getNoteExtractedText } from '@/lib/noteUtils';
 import { useMounted } from '@/hooks/useMounted';
 import { 
@@ -218,15 +219,15 @@ function BlueprintContent() {
   // Trigger Gemini Analysis & Ingestion
   const handleGenerateBlueprint = async () => {
     if (!subjectName.trim()) {
-      alert("Please provide a subject name.");
+      toast.warning('Please provide a subject name.');
       return;
     }
     if (!syllabusText.trim()) {
-      alert("Please provide the Course Syllabus text or select an uploaded syllabus note.");
+      toast.warning('Please provide the Course Syllabus text or select an uploaded syllabus note.');
       return;
     }
     if (!pyqText.trim()) {
-      alert("Please provide Previous Year Questions (PYQs) text or select an uploaded PYQ note.");
+      toast.warning('Please provide Previous Year Questions (PYQs) text or select an uploaded PYQ note.');
       return;
     }
 
@@ -282,7 +283,7 @@ I have fully indexed your course syllabus and previous year questions. I will an
     } catch (err: unknown) {
       console.error("Blueprint generation failed:", err);
       const message = err instanceof Error ? err.message : String(err);
-      alert(`An error occurred during Exam Blueprint analysis: ${message}`);
+      toast.error(`Exam Blueprint analysis failed: ${message}`);
     } finally {
       setAnalyzing(false);
     }

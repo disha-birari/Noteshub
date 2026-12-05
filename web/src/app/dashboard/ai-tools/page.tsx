@@ -5,6 +5,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'next/navigation';
 import { db } from '@/lib/firebase';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
+import { toast } from 'sonner';
 import Sidebar from '@/components/Sidebar';
 import PDFStudyStudio from '@/components/PDFStudyStudio';
 import UploadNoteModal from '@/components/UploadNoteModal';
@@ -92,13 +93,13 @@ export default function AIToolsPage() {
     if (toolPath === 'blueprint') {
       if (useCustomText) {
         if (!customTopic.trim()) {
-          alert("Please enter a custom study topic or concept first.");
+          toast.warning('Please enter a custom study topic or concept first.');
           return;
         }
         router.push(`/dashboard/ai-tools/blueprint?topic=${encodeURIComponent(customTopic.trim())}`);
       } else {
         if (!selectedNoteId) {
-          alert("Please select a study note or switch to entering a custom topic.");
+          toast.warning('Please select a study note or switch to entering a custom topic.');
           return;
         }
         router.push(`/dashboard/ai-tools/blueprint?noteId=${selectedNoteId}`);
@@ -110,13 +111,13 @@ export default function AIToolsPage() {
     if (toolPath === 'workspace') {
       if (useCustomText) {
         if (!customTopic.trim()) {
-          alert("Please enter a custom study topic or concept first.");
+          toast.warning('Please enter a custom study topic or concept first.');
           return;
         }
         router.push(`/dashboard/ai-tools/workspace?topic=${encodeURIComponent(customTopic.trim())}`);
       } else {
         if (!selectedNoteId) {
-          alert("Please select a study note or switch to entering a custom topic.");
+          toast.warning('Please select a study note or switch to entering a custom topic.');
           return;
         }
         router.push(`/dashboard/ai-tools/workspace?noteId=${selectedNoteId}`);
@@ -131,13 +132,13 @@ export default function AIToolsPage() {
 
     if (useCustomText) {
       if (!customTopic.trim()) {
-        alert("Please enter a custom study topic or concept first.");
+        toast.warning('Please enter a custom study topic or concept first.');
         return;
       }
       router.push(`/dashboard/ai-tools/workspace?tab=${tabParam}&topic=${encodeURIComponent(customTopic.trim())}`);
     } else {
       if (!selectedNoteId) {
-        alert("Please select a study note or switch to entering a custom topic.");
+        toast.warning('Please select a study note or switch to entering a custom topic.');
         return;
       }
       router.push(`/dashboard/ai-tools/workspace?tab=${tabParam}&noteId=${selectedNoteId}`);

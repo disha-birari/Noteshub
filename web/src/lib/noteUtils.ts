@@ -1,5 +1,6 @@
 import { DEFAULT_CURRICULUM } from './curriculumData';
 import { REAL_UNIVERSITIES } from './universities';
+import { toast } from 'sonner';
 
 export const ALLOWED_BRANCHES = ['all', 'cse', 'ee', 'me', 'civil', 'chemical'] as const;
 export const ALLOWED_SEMESTERS = ['1', '2', '3', '4', '5', '6', '7', '8'] as const;
@@ -661,7 +662,7 @@ export function openSafeExternalUrl(url?: string): void {
   if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
     window.open(url, '_blank', 'noopener,noreferrer');
   } else {
-    alert('Invalid or insecure note URL.');
+    toast.error('Invalid or insecure note URL.');
   }
 }
 

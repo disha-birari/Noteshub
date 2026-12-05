@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { auth, db } from './firebase';
+import { toast } from 'sonner';
 import { doc, getDoc, writeBatch } from 'firebase/firestore';
 import { saveNoteToFirestore } from './saveNoteToFirestore';
 import { cleanupDeletedNoteReferences } from './engagement';
@@ -164,7 +165,7 @@ export async function openProtectedNote(noteId?: string, fallbackUrl?: string): 
       ? 'This note has been deleted or is no longer available.'
       : rawMsg;
     if (typeof window !== 'undefined') {
-      alert(msg);
+      toast.error(msg);
     }
   }
 }

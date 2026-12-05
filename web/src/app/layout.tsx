@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, Instrument_Serif, JetBrains_Mono } from "next/font/google";
+import { Toaster } from "sonner";
 import "./globals.css";
 
 const jakarta = Plus_Jakarta_Sans({
@@ -42,6 +43,7 @@ export default function RootLayout({
     >
       <body className="font-sans min-h-full flex flex-col bg-[#F6F6F3] text-[#141413] selection:bg-[#1D4ED8]/15 selection:text-[#1D4ED8]">
         {children}
+        <Toaster richColors position="top-right" closeButton />
       </body>
     </html>
   );

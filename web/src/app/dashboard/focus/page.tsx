@@ -8,6 +8,15 @@ import { useMounted } from '@/hooks/useMounted';
 import { db } from '@/lib/firebase';
 import { collection, addDoc, serverTimestamp, onSnapshot, query, where } from 'firebase/firestore';
 import { updateActivityStats } from '@/lib/curriculumData';
+import { toast } from 'sonner';
+import {
+  AmbientChannel,
+  playSynthChime,
+  setSynthVolume,
+  startSynthAmbient,
+  stopAllSynthAmbient,
+  stopSynthAmbient,
+} from '@/lib/ambientAudio';
 import { 
   Play, 
   Pause, 
@@ -52,10 +61,17 @@ export default function FocusPage() {
     cafe: 0.5
   });
 
-  // Audio Ref instances
+  // Audio Ref instances & target end timestamp (prevents background tab drift)
   const lofiRef = useRef<HTMLAudioElement | null>(null);
   const rainRef = useRef<HTMLAudioElement | null>(null);
   const cafeRef = useRef<HTMLAudioElement | null>(null);
+  const synthActiveRef = useRef<Record<AmbientChannel, boolean>>({
+    lofi: false,
+    rain: false,
+    cafe: false,
+  });
+  const endTimestampRef = useRef<number | null>(null);
+  const completedCycleRef = useRef(false);
 
   useEffect(() => {
     if (mounted && !loading && !user) {
@@ -95,33 +111,37 @@ export default function FocusPage() {
     cafeRef.current.loop = true;
 
     return () => {
-      // Pause all audio on unmount
+      // Pause all audio & synthesized ambient channels on unmount
       lofiRef.current?.pause();
       rainRef.current?.pause();
       cafeRef.current?.pause();
+      stopAllSynthAmbient();
     };
   }, []);
 
   // Sync mode times
   const changeMode = useCallback((newMode: 'study' | 'short' | 'long') => {
+    endTimestampRef.current = null;
+    completedCycleRef.current = false;
     setIsActive(false);
     setMode(newMode);
     setTimeLeft(FOCUS_DURATIONS[newMode]);
   }, []);
 
   const handleSessionComplete = useCallback(async () => {
+    endTimestampRef.current = null;
     setIsActive(false);
     if (!user) {
       setCompletedSessions(prev => prev + 1);
     }
-    
-    // Play completion chime
+
+    // Play completion chime (external with offline Web Audio fallback)
     try {
       const chime = new Audio('https://assets.mixkit.co/active_storage/sfx/2019/2019-84.wav');
       chime.volume = 0.6;
-      chime.play();
-    } catch (e) {
-      console.log("Error playing chime:", e);
+      await chime.play();
+    } catch {
+      playSynthChime();
     }
 
     // Save Focus Session Activity log to Firestore
@@ -139,17 +159,17 @@ export default function FocusPage() {
       }
     }
 
-    // Auto-transition study to short break
+    // Auto-transition study to short break with non-blocking toast
     if (mode === 'study') {
-      alert("🎉 Focus session complete! Time for a short break.");
+      toast.success('Focus session complete! Time for a short break.');
       changeMode('short');
     } else {
-      alert("☕ Break complete! Back to studying.");
+      toast.success('Break complete! Ready to get back to studying.');
       changeMode('study');
     }
   }, [user, mode, changeMode]);
 
-  // Timer Countdown Logic
+  // Drift-free Timer Countdown Logic (wall-clock endTimestamp + visibilitychange resync)
   const onCompleteRef = useRef(handleSessionComplete);
   useEffect(() => {
     onCompleteRef.current = handleSessionComplete;
@@ -158,52 +178,104 @@ export default function FocusPage() {
   useEffect(() => {
     if (!isActive) return;
 
-    const interval = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          setTimeout(() => {
-            void onCompleteRef.current();
-          }, 0);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    const syncRemaining = () => {
+      if (!endTimestampRef.current) return;
+      const remaining = Math.max(0, Math.ceil((endTimestampRef.current - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      if (remaining <= 0 && !completedCycleRef.current) {
+        completedCycleRef.current = true;
+        endTimestampRef.current = null;
+        void onCompleteRef.current();
+      }
+    };
 
-    return () => clearInterval(interval);
+    syncRemaining();
+    const interval = setInterval(syncRemaining, 500);
+    document.addEventListener('visibilitychange', syncRemaining);
+    window.addEventListener('focus', syncRemaining);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', syncRemaining);
+      window.removeEventListener('focus', syncRemaining);
+    };
   }, [isActive]);
 
   const toggleTimer = () => {
-    setIsActive(!isActive);
+    if (isActive) {
+      const remaining = endTimestampRef.current
+        ? Math.max(0, Math.ceil((endTimestampRef.current - Date.now()) / 1000))
+        : timeLeft;
+      endTimestampRef.current = null;
+      setTimeLeft(remaining);
+      setIsActive(false);
+    } else {
+      const baseSeconds = timeLeft > 0 ? timeLeft : FOCUS_DURATIONS[mode];
+      endTimestampRef.current = Date.now() + baseSeconds * 1000;
+      completedCycleRef.current = false;
+      setIsActive(true);
+    }
   };
 
   const resetTimer = () => {
+    endTimestampRef.current = null;
+    completedCycleRef.current = false;
     setIsActive(false);
     setTimeLeft(FOCUS_DURATIONS[mode]);
   };
 
-  // Audio Toggles
-  const toggleAudio = (type: 'lofi' | 'rain' | 'cafe') => {
+  // Audio Toggles (with offline Web Audio fallback and toast notification)
+  const toggleAudio = async (type: AmbientChannel) => {
     const audioObj = type === 'lofi' ? lofiRef.current : type === 'rain' ? rainRef.current : cafeRef.current;
-    if (!audioObj) return;
-
     const currentlyOn = audioStates[type];
+
     if (currentlyOn) {
-      audioObj.pause();
-    } else {
-      audioObj.volume = audioVolumes[type];
-      audioObj.play().catch(err => console.log("Audio play failed:", err));
+      audioObj?.pause();
+      if (synthActiveRef.current[type]) {
+        stopSynthAmbient(type);
+        synthActiveRef.current[type] = false;
+      }
+      setAudioStates(prev => ({ ...prev, [type]: false }));
+      return;
     }
 
-    setAudioStates(prev => ({ ...prev, [type]: !currentlyOn }));
+    const vol = audioVolumes[type];
+    let started = false;
+
+    if (audioObj && (typeof navigator === 'undefined' || navigator.onLine)) {
+      try {
+        audioObj.volume = vol;
+        await audioObj.play();
+        started = true;
+      } catch {
+        // Fall through to offline Web Audio synthesizer
+      }
+    }
+
+    if (!started) {
+      try {
+        startSynthAmbient(type, vol);
+        synthActiveRef.current[type] = true;
+        started = true;
+        toast.info(`External ${type} stream unavailable — using built-in offline ambient audio.`);
+      } catch {
+        toast.error(`Unable to start ${type} audio. Check browser audio permissions.`);
+      }
+    }
+
+    if (started) {
+      setAudioStates(prev => ({ ...prev, [type]: true }));
+    }
   };
 
   // Volume Handlers
-  const handleVolumeChange = (type: 'lofi' | 'rain' | 'cafe', vol: number) => {
+  const handleVolumeChange = (type: AmbientChannel, vol: number) => {
     const audioObj = type === 'lofi' ? lofiRef.current : type === 'rain' ? rainRef.current : cafeRef.current;
     if (audioObj) {
       audioObj.volume = vol;
+    }
+    if (synthActiveRef.current[type]) {
+      setSynthVolume(type, vol);
     }
     setAudioVolumes(prev => ({ ...prev, [type]: vol }));
   };

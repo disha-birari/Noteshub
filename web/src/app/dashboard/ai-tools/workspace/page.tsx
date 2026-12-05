@@ -15,6 +15,7 @@ import {
   updateUnitProgress,
 } from '@/lib/curriculumData';
 import { generateAI } from '@/lib/aiClient';
+import { toast } from 'sonner';
 import { resolveNoteStudyText } from '@/lib/storage';
 import { useMounted } from '@/hooks/useMounted';
 import { 
@@ -226,7 +227,7 @@ Description: ${fullText || 'Syllabus and study notes on ' + data.title + '.'}`;
       }
     } catch (error: unknown) {
       console.error("Error generating flashcards:", error);
-      alert(error instanceof Error ? error.message : "Failed to generate flashcards. Please try again.");
+      toast.error(error instanceof Error ? error.message : 'Failed to generate flashcards. Please try again.');
     } finally {
       setGeneratingCards(false);
     }
@@ -303,7 +304,7 @@ Description: ${fullText || 'Syllabus and study notes on ' + data.title + '.'}`;
       }
     } catch (error: unknown) {
       console.error("Error generating quiz:", error);
-      alert(error instanceof Error ? error.message : "Failed to generate quiz questions. Please try again.");
+      toast.error(error instanceof Error ? error.message : 'Failed to generate quiz questions. Please try again.');
     } finally {
       setGeneratingQuiz(false);
     }

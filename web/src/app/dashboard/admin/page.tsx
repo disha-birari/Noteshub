@@ -9,6 +9,7 @@ import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
 import UniversitySelect from '@/components/UniversitySelect';
 import { verifyRealUniversity } from '@/lib/universities';
 import { db } from '@/lib/firebase';
+import { toast } from 'sonner';
 import { collection, doc, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { checkIsAdminRole, deleteNoteCompletely, openProtectedNote, uploadFile } from '@/lib/storage';
 import { extractTextFromPDF } from '@/lib/pdfParser';
@@ -224,7 +225,7 @@ export default function AdminUploadPage() {
     if (resolvedUniversity) {
       const check = await verifyRealUniversity(resolvedUniversity);
       if (!check.valid) {
-        alert(check.message || 'Please select a verified existing university from the dropdown.');
+        toast.error(check.message || 'Please select a verified existing university from the dropdown.');
         return;
       }
       resolvedUniversity = check.canonicalName || resolvedUniversity;
@@ -318,7 +319,7 @@ export default function AdminUploadPage() {
       await deleteNoteCompletely(note.id, note.filePath);
     } catch (err) {
       console.error('Failed to delete note:', err);
-      alert('Failed to delete note. Check your admin permissions and try again.');
+      toast.error('Failed to delete note. Check your admin permissions and try again.');
     }
   };
 
@@ -333,7 +334,7 @@ export default function AdminUploadPage() {
       });
     } catch (err) {
       console.error('Failed to approve note:', err);
-      alert('Failed to approve note. Verify admin permissions.');
+      toast.error('Failed to approve note. Verify admin permissions.');
     } finally {
       setModerationBusyId(null);
     }
@@ -354,7 +355,7 @@ export default function AdminUploadPage() {
       setRejectionReasonInput('');
     } catch (err) {
       console.error('Failed to reject note:', err);
-      alert('Failed to reject note.');
+      toast.error('Failed to reject note.');
     } finally {
       setModerationBusyId(null);
     }
@@ -376,7 +377,7 @@ export default function AdminUploadPage() {
       );
     } catch (err) {
       console.error('Bulk publish failed:', err);
-      alert('Some notes failed to publish. Please try again.');
+      toast.error('Some notes failed to publish. Please try again.');
     } finally {
       setPublishingAll(false);
     }
