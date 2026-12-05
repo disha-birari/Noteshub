@@ -6,17 +6,26 @@ import { useAuth } from '@/hooks/useAuth';
 import { db } from '@/lib/firebase';
 import { doc, setDoc } from 'firebase/firestore';
 import { motion, AnimatePresence } from 'framer-motion';
-
-import { ChevronLeft, Check, ArrowRight } from 'lucide-react';
+import {
+  ArrowRight,
+  Building2,
+  Check,
+  ChevronLeft,
+  Cog,
+  Cpu,
+  FlaskConical,
+  GraduationCap,
+  Zap,
+} from 'lucide-react';
 import BookLoader from '@/components/BookLoader';
-
+import BrandLogo from '@/components/BrandLogo';
 
 const BRANCHES = [
-  { id: 'cse', title: 'Computer Science Engineering', subtitle: 'CSE, IT, Software Engineering', icon: '💻' },
-  { id: 'civil', title: 'Civil Engineering', subtitle: 'Structural, Environmental, Transport', icon: '🏗️' },
-  { id: 'chemical', title: 'Chemical Engineering', subtitle: 'Bioprocess, Polymer, Petrochemical', icon: '⚗️' },
-  { id: 'ee', title: 'Electrical Engineering', subtitle: 'Power, Electronics, Control Systems', icon: '⚡' },
-  { id: 'me', title: 'Mechanical Engineering', subtitle: 'Thermal, Design, Manufacturing', icon: '⚙️' },
+  { id: 'cse', title: 'Computer Science Engineering', subtitle: 'CSE, IT, Software Systems', code: 'CSE', Icon: Cpu },
+  { id: 'civil', title: 'Civil Engineering', subtitle: 'Structural, Environmental, Geotech', code: 'CE', Icon: Building2 },
+  { id: 'chemical', title: 'Chemical Engineering', subtitle: 'Bioprocess, Thermodynamics, Polymers', code: 'CHE', Icon: FlaskConical },
+  { id: 'ee', title: 'Electrical Engineering', subtitle: 'Power, Electronics, Control Systems', code: 'EE', Icon: Zap },
+  { id: 'me', title: 'Mechanical Engineering', subtitle: 'Thermal, CAD/CAM, Manufacturing', code: 'ME', Icon: Cog },
 ];
 
 const SEMESTERS = [
@@ -31,10 +40,10 @@ const SEMESTERS = [
 ];
 
 const YEARS = [
-  { id: '1', title: 'First Year', subtitle: 'Semesters 1 & 2', emoji: '🎓' },
-  { id: '2', title: 'Second Year', subtitle: 'Semesters 3 & 4', emoji: '📚' },
-  { id: '3', title: 'Third Year', subtitle: 'Semesters 5 & 6', emoji: '🚀' },
-  { id: '4', title: 'Fourth Year', subtitle: 'Semesters 7 & 8', emoji: '🏆' },
+  { id: '1', title: 'First Year', subtitle: 'Semesters 1 & 2', tag: 'YR 01' },
+  { id: '2', title: 'Second Year', subtitle: 'Semesters 3 & 4', tag: 'YR 02' },
+  { id: '3', title: 'Third Year', subtitle: 'Semesters 5 & 6', tag: 'YR 03' },
+  { id: '4', title: 'Fourth Year', subtitle: 'Semesters 7 & 8', tag: 'YR 04' },
 ];
 
 export default function QuestionnairePage() {
@@ -44,7 +53,6 @@ export default function QuestionnairePage() {
   const [year, setYear] = useState('');
   const [loading, setLoading] = useState(false);
   const [showBookLoader, setShowBookLoader] = useState(false);
-
 
   const router = useRouter();
   const { user } = useAuth();
@@ -57,7 +65,7 @@ export default function QuestionnairePage() {
     if (step < 3) {
       setStep(step + 1);
     } else {
-      handleComplete();
+      void handleComplete();
     }
   };
 
@@ -73,306 +81,266 @@ export default function QuestionnairePage() {
 
     setLoading(true);
     try {
-      await setDoc(doc(db, 'users', user.uid), {
-        branch,
-        semester,
-        year,
-        onboardingCompleted: true,
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
+      await setDoc(
+        doc(db, 'users', user.uid),
+        {
+          branch,
+          semester,
+          year,
+          onboardingCompleted: true,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
 
       setShowBookLoader(true);
-      
-      // Keep loading true so the background UI doesn't flicker
-      // and the button stays in "Saving..." state if visible
-      
-      // Show the animation for 3 seconds before redirecting
       setTimeout(() => {
         router.push('/dashboard');
-      }, 3000);
+      }, 2200);
     } catch (error) {
-      console.error("Error saving questionnaire data:", error);
-      alert("Failed to save data. Please check your Firestore security rules.");
-      setLoading(false); // Only reset loading on error
+      console.error('Error saving questionnaire data:', error);
+      alert('Failed to save data. Please check your Firestore security rules.');
+      setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#F9FAFB] flex flex-col">
-      {/* Enhanced Header */}
-      <header className="w-full sticky top-0 z-50 bg-white/80 backdrop-blur-lg border-b border-[#E2E8F0] shadow-sm">
-        <div className="max-w-7xl mx-auto px-6 lg:px-10 py-4 flex justify-between items-center">
-          {/* Logo */}
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-[#1E293B] rounded-lg flex items-center justify-center shadow-md">
-              <div className="w-6 h-6 bg-white rounded" />
-            </div>
-            <span className="text-2xl font-bold text-[#1E293B]">Study Hub</span>
-          </div>
+    <div className="min-h-screen bg-[#F6F6F3] flex flex-col">
+      <header className="w-full sticky top-0 z-40 bg-[#FBFBF9]/90 backdrop-blur-md border-b border-[#E5E5DF]">
+        <div className="max-w-5xl mx-auto px-6 h-16 flex justify-between items-center">
+          <BrandLogo size="md" />
 
-          {/* Step Indicator */}
-          <div className="flex items-center gap-6">
-            <div className="hidden sm:flex items-center gap-2">
+          <div className="flex items-center gap-4">
+            <div className="hidden sm:flex items-center gap-1.5">
               {[1, 2, 3].map((s) => (
-                <motion.div key={s} className="flex items-center">
-                  <motion.div
-                    initial={false}
-                    animate={{
-                      scale: step >= s ? 1 : 0.9,
-                    }}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all ${step >= s
-                      ? 'bg-[#1A2632] text-white shadow-lg'
-                      : 'bg-[#E2E8F0] text-[#64748B]'
-                      }`}
+                <div key={s} className="flex items-center gap-1.5">
+                  <div
+                    className={`w-7 h-7 rounded-md flex items-center justify-center text-xs font-mono font-semibold transition-colors ${
+                      step > s
+                        ? 'bg-[#1D4ED8] text-white'
+                        : step === s
+                        ? 'bg-[#141413] text-white'
+                        : 'bg-[#F1F1EC] text-[#8A8A83] border border-[#E5E5DF]'
+                    }`}
                   >
-                    {step > s ? <Check size={16} /> : s}
-                  </motion.div>
+                    {step > s ? <Check size={13} /> : `0${s}`}
+                  </div>
                   {s < 3 && (
-                    <motion.div
-                      initial={false}
-                      animate={{
-                        scaleX: step > s ? 1 : 0,
-                        opacity: step > s ? 1 : 0.3,
-                      }}
-                      className="w-8 h-0.5 bg-[#1A2632] origin-left transition-all"
-                    />
+                    <div className={`w-6 h-px ${step > s ? 'bg-[#1D4ED8]' : 'bg-[#E5E5DF]'}`} />
                   )}
-                </motion.div>
+                </div>
               ))}
             </div>
-            <div className="text-sm font-semibold text-[#64748B] uppercase tracking-widest">
-              Step {step}/3
-            </div>
+            <span className="text-xs font-mono text-[#575752]">Step {step} of 3</span>
           </div>
         </div>
       </header>
 
-      {/* Book Loader Overlay */}
       <AnimatePresence>
         {showBookLoader && (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-white flex items-center justify-center"
+            className="fixed inset-0 z-[100] bg-[#F6F6F3] flex items-center justify-center"
           >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ delay: 0.2, duration: 0.5 }}
-            >
-              <BookLoader />
-            </motion.div>
+            <BookLoader />
           </motion.div>
         )}
       </AnimatePresence>
 
-
-      {/* Main Content */}
-
-      <main className="flex-1 w-full flex flex-col items-center justify-center px-4 py-12">
+      <main className="flex-1 w-full flex flex-col items-center justify-center px-4 py-10">
         <div className="w-full max-w-2xl">
           <motion.div
             key={step}
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.3 }}
-            className="bg-white rounded-3xl border border-[#F1F5F9] shadow-lg p-8 md:p-12 min-h-[500px] flex flex-col"
+            transition={{ duration: 0.25 }}
+            className="bg-white rounded-2xl border border-[#E5E5DF] shadow-[0_1px_2px_rgba(20,20,19,0.04)] p-7 sm:p-10 flex flex-col gap-7"
           >
-            {/* Step 1: Branch Selection */}
             {step === 1 && (
-              <div className="flex flex-col gap-8 flex-1">
-                <div className="space-y-4">
-                  <h1 className="text-4xl md:text-5xl font-bold text-[#0F172A] leading-tight">
-                    Select your Engineering<br />Branch
+              <div className="space-y-6">
+                <div className="space-y-2">
+                  <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+                    01 / Discipline
+                  </span>
+                  <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">
+                    Select your engineering branch
                   </h1>
-                  <p className="text-lg text-[#64748B] leading-relaxed">
-                    Personalize your study materials and curriculum dashboard for your specialization.
+                  <p className="text-sm text-[#575752]">
+                    Personalizes your curriculum subjects, study materials, and branch circles.
                   </p>
                 </div>
 
-                <div className="flex-1 space-y-3">
-                  <label className="text-sm font-bold text-[#334155] uppercase tracking-wide">Engineering Branch</label>
-                  <div className="space-y-3">
-                    {BRANCHES.map((b, idx) => (
-                      <motion.button
+                <div className="space-y-2.5">
+                  {BRANCHES.map((b) => {
+                    const selected = branch === b.id;
+                    return (
+                      <button
                         key={b.id}
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: idx * 0.05 }}
+                        type="button"
                         onClick={() => setBranch(b.id)}
-                        className={`w-full p-5 rounded-2xl border-2 cursor-pointer transition-all transform hover:scale-102 text-left ${branch === b.id
-                          ? 'border-[#197FE6] bg-blue-50 shadow-md'
-                          : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1] hover:shadow-sm'
-                          }`}
-                      >
-                        <div className="flex items-start gap-4">
-                          <div className={`w-12 h-12 rounded-xl flex items-center justify-center text-xl flex-shrink-0 transition-all ${branch === b.id
-                            ? 'bg-[#197FE6] bg-opacity-15 ring-2 ring-[#197FE6]'
-                            : 'bg-[#F1F5F9]'
-                            }`}>
-                            {b.icon}
-                          </div>
-                          <div className="flex-1">
-                            <h3 className="font-bold text-[#0F172A]">{b.title}</h3>
-                            <p className="text-sm text-[#64748B] mt-1">{b.subtitle}</p>
-                          </div>
-                          {branch === b.id && (
-                            <motion.div
-                              initial={{ scale: 0 }}
-                              animate={{ scale: 1 }}
-                              className="w-5 h-5 rounded-full bg-[#197FE6] flex items-center justify-center text-white flex-shrink-0"
-                            >
-                              <Check size={14} />
-                            </motion.div>
-                          )}
-                        </div>
-                      </motion.button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Step 2: Year Selection */}
-            {step === 2 && (
-              <div className="flex flex-col gap-8 flex-1">
-                <div className="space-y-4">
-                  <h1 className="text-4xl md:text-5xl font-bold text-[#0F172A] leading-tight">
-                    Select your Academic Year
-                  </h1>
-                  <p className="text-lg text-[#64748B] leading-relaxed">
-                    This helps us tailor the curriculum and assign subjects that match your academic progression.
-                  </p>
-                </div>
-
-                <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {YEARS.map((y, idx) => (
-                    <motion.button
-                      key={y.id}
-                      initial={{ opacity: 0, scale: 0.9 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{ delay: idx * 0.1 }}
-                      onClick={() => setYear(y.id)}
-                      className={`p-6 rounded-2xl border-2 cursor-pointer transition-all transform hover:scale-105 text-left flex items-center gap-4 ${year === y.id
-                        ? 'bg-gradient-to-br from-[#1A2632] to-[#0F172A] border-[#1A2632] text-white shadow-lg'
-                        : 'border-[#E2E8F0] bg-white hover:border-[#CBD5E1]'
+                        className={`w-full p-4 rounded-xl border text-left transition-all flex items-center gap-4 cursor-pointer ${
+                          selected
+                            ? 'border-[#1D4ED8] bg-[#EEF2FF]/60'
+                            : 'border-[#E5E5DF] bg-white hover:bg-[#FBFBF9]'
                         }`}
-                    >
-                      <div className={`text-4xl flex-shrink-0 ${year === y.id ? 'opacity-100' : 'opacity-70'
-                        }`}>
-                        {y.emoji}
-                      </div>
-                      <div className="flex-1">
-                        <h3 className="font-bold text-lg">{y.title}</h3>
-                        <p className={`text-sm mt-1 uppercase tracking-wide font-semibold ${year === y.id ? 'text-slate-300' : 'text-[#64748B]'
-                          }`}>
-                          {y.subtitle}
-                        </p>
-                      </div>
-                      {year === y.id && (
-                        <motion.div
-                          initial={{ scale: 0 }}
-                          animate={{ scale: 1 }}
-                          className="flex-shrink-0"
+                      >
+                        <div
+                          className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 border ${
+                            selected
+                              ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                              : 'bg-[#F1F1EC] text-[#575752] border-[#E5E5DF]'
+                          }`}
                         >
-                          <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center">
-                            <Check size={16} className="text-white" />
+                          <b.Icon size={18} />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <h3 className="font-semibold text-sm text-[#141413]">{b.title}</h3>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#F1F1EC] text-[#575752]">
+                              {b.code}
+                            </span>
                           </div>
-                        </motion.div>
-                      )}
-                    </motion.button>
-                  ))}
+                          <p className="text-xs text-[#575752] mt-0.5">{b.subtitle}</p>
+                        </div>
+                        <div
+                          className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${
+                            selected ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white' : 'border-[#D6D6CE]'
+                          }`}
+                        >
+                          {selected && <Check size={12} />}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
-            {/* Step 3: Semester Selection */}
-            {step === 3 && (
-              <div className="flex flex-col gap-8 flex-1">
-                <div className="space-y-4">
-                  <h1 className="text-4xl md:text-5xl font-bold text-[#0F172A] leading-tight">
-                    Select your Current Semester
+            {step === 2 && (
+              <div className="space-y-6">
+                <div className="space-y-2">
+                  <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+                    02 / Academic Standing
+                  </span>
+                  <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">
+                    Select your academic year
                   </h1>
-                  <p className="text-lg text-[#64748B] leading-relaxed">
-                    We&apos;ll find notes matching your exact academic level and current subjects.
+                  <p className="text-sm text-[#575752]">
+                    Aligns your progress dashboard with your current degree year.
                   </p>
                 </div>
 
-                <div className="flex-1">
-                  <label className="text-sm font-bold text-[#334155] uppercase tracking-wide mb-4 block">
-                    Current Semester
-                  </label>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    {SEMESTERS.map((s, idx) => (
-                      <motion.button
-                        key={s.id}
-                        initial={{ opacity: 0, scale: 0.9 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        transition={{ delay: idx * 0.05 }}
-                        onClick={() => setSemester(s.id)}
-                        className={`p-4 rounded-2xl border-2 cursor-pointer transition-all transform hover:scale-105 text-center ${semester === s.id
-                          ? 'bg-[#1A2632] border-[#1A2632] text-white shadow-lg'
-                          : 'border-[#E2E8F0] bg-white hover:border-[#1A2632]'
-                          }`}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {YEARS.map((y) => {
+                    const selected = year === y.id;
+                    return (
+                      <button
+                        key={y.id}
+                        type="button"
+                        onClick={() => setYear(y.id)}
+                        className={`p-5 rounded-xl border text-left transition-all flex items-center justify-between gap-4 cursor-pointer ${
+                          selected
+                            ? 'bg-[#141413] border-[#141413] text-white'
+                            : 'border-[#E5E5DF] bg-white hover:bg-[#FBFBF9] text-[#141413]'
+                        }`}
                       >
-                        <div className={`w-10 h-10 rounded-lg flex items-center justify-center mb-2 mx-auto transition-all ${semester === s.id
-                          ? 'bg-white/20'
-                          : 'bg-[#F1F5F9]'
-                          }`}>
-                          <div className={`w-5 h-5 rounded-sm ${semester === s.id ? 'bg-white' : 'bg-[#64748B]'
-                            }`} />
+                        <div className="space-y-1">
+                          <span
+                            className={`text-[11px] font-mono ${
+                              selected ? 'text-[#93C5FD]' : 'text-[#8A8A83]'
+                            }`}
+                          >
+                            {y.tag}
+                          </span>
+                          <h3 className="font-bold text-base">{y.title}</h3>
+                          <p className={`text-xs ${selected ? 'text-[#A1A1AA]' : 'text-[#575752]'}`}>
+                            {y.subtitle}
+                          </p>
                         </div>
+                        <GraduationCap
+                          size={20}
+                          className={selected ? 'text-[#93C5FD]' : 'text-[#8A8A83]'}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {step === 3 && (
+              <div className="space-y-6">
+                <div className="space-y-2">
+                  <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+                    03 / Active Term
+                  </span>
+                  <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">
+                    Select your current semester
+                  </h1>
+                  <p className="text-sm text-[#575752]">
+                    Populates your syllabus tracker with matching subjects and shared notes.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {SEMESTERS.map((s) => {
+                    const selected = semester === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setSemester(s.id)}
+                        className={`p-4 rounded-xl border text-left transition-all cursor-pointer space-y-2 ${
+                          selected
+                            ? 'bg-[#141413] border-[#141413] text-white'
+                            : 'border-[#E5E5DF] bg-white hover:bg-[#FBFBF9] text-[#141413]'
+                        }`}
+                      >
+                        <span
+                          className={`text-xs font-mono block ${
+                            selected ? 'text-[#93C5FD]' : 'text-[#8A8A83]'
+                          }`}
+                        >
+                          SEM 0{s.id}
+                        </span>
                         <h3 className="font-bold text-sm">{s.title}</h3>
-                        <p className={`text-xs mt-1 uppercase tracking-wide font-semibold ${semester === s.id ? 'text-slate-300' : 'text-[#64748B]'
-                          }`}>
+                        <p className={`text-[11px] ${selected ? 'text-[#A1A1AA]' : 'text-[#575752]'}`}>
                           {s.subtitle}
                         </p>
-                      </motion.button>
-                    ))}
-                  </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
-            {/* Action Buttons */}
-            <div className="mt-10 pt-6 border-t border-[#E2E8F0] flex items-center justify-between gap-4">
-              <motion.button
-                whileHover={{ scale: step === 1 ? 1 : 1.02 }}
-                whileTap={{ scale: step === 1 ? 1 : 0.98 }}
+            <div className="pt-5 border-t border-[#E5E5DF] flex items-center justify-between">
+              <button
+                type="button"
                 onClick={handleBack}
                 disabled={step === 1}
-                className={`h-12 px-6 rounded-xl font-semibold flex items-center gap-2 transition-all ${step === 1
-                  ? 'opacity-40 cursor-not-allowed bg-[#F1F5F9] text-[#94A3B8]'
-                  : 'bg-[#F1F5F9] text-[#1A2632] hover:bg-[#E2E8F0] shadow-sm'
-                  }`}
+                className="h-10 px-4 rounded-lg text-xs font-semibold border border-[#E5E5DF] bg-white text-[#141413] hover:bg-[#F1F1EC] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <ChevronLeft size={18} />
-                Back
-              </motion.button>
+                <ChevronLeft size={15} /> Back
+              </button>
 
-              <motion.button
-                whileHover={{ scale: !(loading || (step === 1 && !branch) || (step === 2 && !year) || (step === 3 && !semester)) ? 1.02 : 1 }}
-                whileTap={{ scale: !(loading || (step === 1 && !branch) || (step === 2 && !year) || (step === 3 && !semester)) ? 0.98 : 1 }}
+              <button
+                type="button"
                 onClick={handleNext}
-                disabled={loading || (step === 1 && !branch) || (step === 2 && !year) || (step === 3 && !semester)}
-                className="h-12 px-8 rounded-xl font-bold text-white bg-[#1A2632] hover:bg-[#0F172A] disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center gap-2 shadow-lg hover:shadow-xl"
+                disabled={
+                  loading ||
+                  (step === 1 && !branch) ||
+                  (step === 2 && !year) ||
+                  (step === 3 && !semester)
+                }
+                className="h-10 px-6 rounded-lg text-xs font-semibold text-white bg-[#141413] hover:bg-[#272725] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 cursor-pointer"
               >
-                {loading ? 'Saving...' : step === 3 ? 'Complete Setup' : 'Continue'}
-                {!loading && <ArrowRight size={18} />}
-              </motion.button>
+                {loading ? 'Preparing Workspace...' : step === 3 ? 'Complete Setup' : 'Continue'}
+                {!loading && <ArrowRight size={15} />}
+              </button>
             </div>
-          </motion.div>
-
-          {/* Footer */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.3 }}
-            className="text-center mt-8 text-sm font-medium text-[#94A3B8]"
-          >
-            © 2026 Study Hub Inc. Built for students, by students.
           </motion.div>
         </div>
       </main>

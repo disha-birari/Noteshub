@@ -152,97 +152,105 @@ export default function CirclesPage() {
   });
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
-      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10">
-        <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 lg:mb-8">
-          <div>
-            <h1 className="text-3xl font-black text-[#1E293B]">Study Circles</h1>
-            <p className="text-[#64748B] font-medium mt-1">Collaborate with peers from {userData?.branch?.toUpperCase()}</p>
+      <main className="flex-1 lg:ml-64 p-5 pt-20 lg:pt-8 lg:p-10 max-w-6xl mx-auto w-full space-y-6">
+        <header className="pb-5 border-b border-[#E5E5DF] flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
+          <div className="space-y-1">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+              Peer Collaboration · {userData?.branch?.toUpperCase() || 'CSE'}
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">Study Circles</h1>
+            <p className="text-sm text-[#575752]">Collaborate in real time with peers in your branch and share notes.</p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
             <div className="relative flex-1 sm:w-64">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8A83]" size={15} />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search study circles..."
-                className="w-full pl-10 pr-8 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                className="w-full pl-9 pr-8 h-10 bg-white border border-[#E5E5DF] rounded-lg text-xs font-medium outline-none focus:border-[#1D4ED8]"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8A8A83] hover:text-[#141413] cursor-pointer"
                 >
                   <X size={14} />
                 </button>
               )}
             </div>
-            <Button 
+            <Button
               onClick={() => setIsCreateModalOpen(true)}
-              className="bg-[#1E293B] text-white rounded-xl px-6 h-11 font-bold flex items-center gap-2 hover:bg-black shadow-lg transition-all"
+              className="bg-[#141413] text-white rounded-lg px-4 h-10 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#272725] cursor-pointer"
             >
-              <Plus size={18} />
+              <Plus size={15} />
               Create Circle
             </Button>
           </div>
         </header>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {loadingData ? (
             <div className="col-span-2 flex justify-center py-20">
-              <Loader2 className="animate-spin text-slate-300" size={32} />
+              <Loader2 className="animate-spin text-[#8A8A83]" size={28} />
             </div>
           ) : filteredCircles.length > 0 ? (
             filteredCircles.map((circle) => (
-              <motion.div
-                whileHover={{ y: -5 }}
+              <div
                 key={circle.id}
-                className="bg-white p-8 rounded-3xl border border-[#F1F5F9] shadow-sm hover:shadow-xl hover:border-indigo-200 transition-all cursor-pointer group"
+                className="bg-white p-6 rounded-xl border border-[#E5E5DF] hover:border-[#1D4ED8] transition-colors cursor-pointer group flex flex-col justify-between gap-5"
                 onClick={() => void handleOpenCircle(circle.id)}
               >
-                <div className="flex justify-between items-start mb-6">
-                  <div className="w-14 h-14 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center group-hover:bg-indigo-600 group-hover:text-white transition-all">
-                    <Users size={28} />
+                <div className="space-y-4">
+                  <div className="flex justify-between items-start">
+                    <div className="w-10 h-10 bg-[#EEF2FF] text-[#1D4ED8] border border-[#C7D2FE] rounded-lg flex items-center justify-center group-hover:bg-[#1D4ED8] group-hover:text-white transition-colors">
+                      <Users size={18} />
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-[#ECFDF5] border border-[#BBF7D0] text-[#15803D] rounded text-[11px] font-mono">
+                      <span className="w-1.5 h-1.5 bg-[#15803D] rounded-full" />
+                      ACTIVE ROOM
+                    </span>
                   </div>
-                  <div className="flex items-center gap-2 px-3 py-1 bg-slate-50 rounded-full">
-                    <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
-                    <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Live Room</span>
+
+                  <div>
+                    <h3 className="text-base font-bold text-[#141413]">{circle.name}</h3>
+                    <p className="text-xs text-[#575752] mt-1 line-clamp-2 leading-relaxed">
+                      {circle.description || 'Discuss topics, share resources, and study together for exams.'}
+                    </p>
                   </div>
                 </div>
 
-                <h3 className="text-xl font-bold text-[#1E293B] mb-2">{circle.name}</h3>
-                <p className="text-sm text-[#64748B] font-medium mb-6 line-clamp-2">{circle.description || 'Discuss topics, share resources, and study together for exams.'}</p>
-
-                <div className="pt-6 border-t border-slate-50 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full border-2 border-white bg-indigo-50 text-indigo-700 font-bold text-xs flex items-center justify-center">
+                <div className="pt-4 border-t border-[#F1F1EC] flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-md bg-[#F1F1EC] border border-[#E5E5DF] text-[#141413] font-semibold text-xs flex items-center justify-center">
                       {(circle.creatorName || 'S').charAt(0).toUpperCase()}
                     </div>
-                    <span className="text-xs font-bold text-slate-500">
+                    <span className="text-xs font-medium text-[#575752]">
                       {circle.memberCount || 1} {circle.memberCount === 1 ? 'Member' : 'Members'}
                     </span>
                   </div>
-                  <div className="text-indigo-600 font-bold text-sm flex items-center gap-2 group-hover:translate-x-1 transition-transform">
-                    Join Circle <ArrowRight size={16} />
+                  <div className="text-[#1D4ED8] font-semibold text-xs inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                    Open Room <ArrowRight size={14} />
                   </div>
                 </div>
-              </motion.div>
+              </div>
             ))
           ) : (
-            <div className="col-span-2 py-20 text-center flex flex-col items-center gap-4 border-2 border-dashed border-slate-200 rounded-3xl bg-white">
-              <div className="w-20 h-20 bg-slate-50 text-slate-300 rounded-full flex items-center justify-center">
-                <Users size={40} />
+            <div className="col-span-2 py-16 text-center flex flex-col items-center gap-3 border border-dashed border-[#D6D6CE] rounded-xl bg-white">
+              <div className="w-12 h-12 bg-[#F1F1EC] text-[#8A8A83] rounded-lg flex items-center justify-center">
+                <Users size={22} />
               </div>
               <div>
-                <h3 className="text-xl font-bold text-slate-900">No circles in your branch</h3>
-                <p className="text-slate-500 max-w-xs mx-auto mt-2 font-medium">Be the first to start a study circle and invite your classmates!</p>
+                <h3 className="text-base font-bold text-[#141413]">No circles in your branch yet</h3>
+                <p className="text-xs text-[#575752] max-w-xs mx-auto mt-1">Start a study circle and invite classmates from your branch.</p>
               </div>
               <Button 
                 onClick={() => setIsCreateModalOpen(true)}
-                className="mt-4 bg-[#1E293B] text-white rounded-xl px-8 h-12 font-bold"
+                className="mt-2 bg-[#141413] hover:bg-[#272725] text-white rounded-lg px-5 h-9 text-xs font-semibold cursor-pointer"
               >
                 Start a Circle
               </Button>
@@ -261,34 +269,34 @@ export default function CirclesPage() {
               className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100]"
             />
             <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-white rounded-3xl shadow-2xl z-[101] overflow-hidden p-8"
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[92%] max-w-md bg-white rounded-2xl border border-[#E5E5DF] shadow-2xl z-[101] overflow-hidden p-6 sm:p-7"
             >
-              <h2 className="text-2xl font-black text-[#1E293B] mb-6">Start Study Circle</h2>
+              <h2 className="text-lg font-bold text-[#141413] mb-5">Start Study Circle</h2>
               <form onSubmit={handleCreateCircle} className="space-y-4">
-                <div className="space-y-2">
-                  <label className="text-xs font-black text-slate-500 uppercase tracking-widest">Circle Name</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#575752] block">Circle Name</label>
                   <input 
                     required value={newCircleName} onChange={e => setNewCircleName(e.target.value)}
-                    placeholder="e.g. Midterm Prep - Calculus"
-                    className="w-full px-5 py-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:border-indigo-500 transition-all font-bold"
+                    placeholder="e.g. Midterm Prep - Operating Systems"
+                    className="w-full px-3.5 h-10 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg outline-none focus:border-[#1D4ED8] focus:bg-white transition-colors text-xs font-medium"
                   />
                 </div>
-                <div className="space-y-2">
-                  <label className="text-xs font-black text-slate-500 uppercase tracking-widest">Description</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#575752] block">Description</label>
                   <textarea 
                     value={newCircleDesc} onChange={e => setNewCircleDesc(e.target.value)}
-                    placeholder="What will you study?"
-                    className="w-full px-5 py-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:border-indigo-500 transition-all font-medium h-32"
+                    placeholder="Topics, syllabus chapters, or exam prep focus..."
+                    className="w-full p-3.5 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg outline-none focus:border-[#1D4ED8] focus:bg-white transition-colors text-xs font-medium h-24 resize-none"
                   />
                 </div>
                 <Button 
                   type="submit"
-                  className="w-full h-14 bg-[#1E293B] text-white rounded-2xl font-bold hover:bg-black transition-all shadow-lg"
+                  className="w-full h-10 bg-[#141413] hover:bg-[#272725] text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  Launch Circle
+                  Create Study Circle
                 </Button>
               </form>
             </motion.div>

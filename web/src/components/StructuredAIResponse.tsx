@@ -369,8 +369,8 @@ export default function StructuredAIResponse({
               key={idx}
               className={`flex items-center gap-2 ${compact ? 'mt-3 first:mt-0' : 'mt-4 first:mt-0'}`}
             >
-              <span className="w-1 h-4 rounded-full bg-indigo-500 shrink-0" />
-              <h3 className={`font-extrabold text-slate-900 ${compact ? 'text-xs uppercase tracking-wider text-indigo-950' : 'text-sm'}`}>
+              <span className="w-1 h-4 rounded-full bg-[#1D4ED8] shrink-0" />
+              <h3 className={`font-bold text-[#141413] ${compact ? 'text-xs tracking-tight' : 'text-[15px]'}`}>
                 {renderInlineMarkdown(block.text)}
               </h3>
             </div>
@@ -420,15 +420,15 @@ export default function StructuredAIResponse({
                 return (
                   <div key={itemIdx} className={`flex items-start gap-2.5 ${indentPadding}`}>
                     {block.ordered && item.indent === 0 ? (
-                      <span className="w-5 h-5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 font-black text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                      <span className="w-5 h-5 rounded-md bg-[#EEF2FF] text-[#1D4ED8] border border-[#C7D2FE] font-mono font-semibold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
                         {topCounter}
                       </span>
                     ) : (
                       <span
                         className={`rounded-full shrink-0 mt-2 ${
                           item.indent > 0
-                            ? 'w-1.5 h-1.5 bg-slate-400'
-                            : 'w-1.5 h-1.5 bg-indigo-500'
+                            ? 'w-1.5 h-1.5 bg-[#8A8A83]'
+                            : 'w-1.5 h-1.5 bg-[#1D4ED8]'
                         }`}
                       />
                     )}
@@ -485,7 +485,7 @@ export default function StructuredAIResponse({
       })}
 
       {cacheNote && (
-        <div className="pt-2 border-t border-slate-100 flex items-center gap-1.5 text-[10px] font-bold text-indigo-600">
+        <div className="pt-2 border-t border-[#E5E5DF] flex items-center gap-1.5 text-[11px] font-medium text-[#1D4ED8]">
           <Zap size={11} className="shrink-0" />
           <span>{cacheNote.replace(/^⚡\s*/, '')}</span>
         </div>

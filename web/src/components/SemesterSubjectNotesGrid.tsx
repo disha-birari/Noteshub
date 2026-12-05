@@ -174,22 +174,22 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
   return (
     <div className="space-y-6">
       {/* Filter Controls */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm space-y-4">
-        <div className="flex flex-col md:flex-row gap-3">
+      <div className="bg-white p-4 rounded-xl border border-[#E5E5DF] space-y-3.5">
+        <div className="flex flex-col md:flex-row gap-2.5">
           <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8A83]" size={15} />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by subject, title, university (e.g. SPPU), or file name..."
-              className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+              className="w-full pl-9 pr-8 h-9 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg text-xs font-medium outline-none focus:border-[#1D4ED8] focus:bg-white"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8A8A83] hover:text-[#141413] cursor-pointer"
                 title="Clear search"
               >
                 <X size={14} />
@@ -203,7 +203,7 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
               setBranchFilter(e.target.value);
               setSubjectFilter('all');
             }}
-            className="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:border-indigo-500"
+            className="px-3 h-9 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg text-xs font-medium text-[#141413] outline-none focus:border-[#1D4ED8]"
           >
             <option value="all">All Branches</option>
             <option value="cse">CSE / IT</option>
@@ -219,7 +219,7 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
               setCategoryFilter(e.target.value);
               setSubjectFilter('all');
             }}
-            className="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:border-indigo-500"
+            className="px-3 h-9 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg text-xs font-medium text-[#141413] outline-none focus:border-[#1D4ED8]"
           >
             <option value="all">All Categories</option>
             {ALLOWED_CATEGORIES.map((cat) => (
@@ -236,7 +236,7 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                 setUniversityFilter(e.target.value);
                 setSubjectFilter('all');
               }}
-              className="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:border-indigo-500 max-w-[220px]"
+              className="px-3 h-9 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg text-xs font-medium text-[#141413] outline-none focus:border-[#1D4ED8] max-w-[220px]"
             >
               <option value="all">All Universities</option>
               {availableUniversities.map((u) => (
@@ -258,10 +258,10 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                 setSemesterFilter(sem);
                 setSubjectFilter('all');
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+              className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
                 semesterFilter === sem
-                  ? 'bg-[#1E293B] text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  ? 'bg-[#141413] text-white font-semibold'
+                  : 'bg-[#F1F1EC] text-[#575752] hover:text-[#141413]'
               }`}
             >
               {sem === 'all' ? 'All Semesters' : `Sem ${sem}`}
@@ -271,17 +271,17 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
 
         {/* Subject Quick-Select Pills */}
         {availableSubjects.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider mr-1">
+          <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-[#E5E5DF]">
+            <span className="text-[11px] font-medium text-[#8A8A83] mr-1">
               Subjects:
             </span>
             <button
               type="button"
               onClick={() => setSubjectFilter('all')}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-all ${
+              className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
                 effectiveSubjectFilter === 'all'
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                  ? 'bg-[#1D4ED8] text-white'
+                  : 'bg-[#EEF2FF] text-[#1D4ED8] hover:bg-[#E0E7FF]'
               }`}
             >
               All ({branchFilteredNotes.length})
@@ -291,10 +291,10 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                 key={sub.key}
                 type="button"
                 onClick={() => setSubjectFilter(sub.key)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-all ${
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
                   effectiveSubjectFilter === sub.key
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    ? 'bg-[#1D4ED8] text-white'
+                    : 'bg-[#F1F1EC] text-[#575752] hover:text-[#141413]'
                 }`}
               >
                 {sub.label}
@@ -306,14 +306,14 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                 <button
                   type="button"
                   onClick={() => setAllCollapsed(false)}
-                  className="px-2 py-1 text-[10px] font-bold text-indigo-600 hover:bg-indigo-50 rounded-md cursor-pointer"
+                  className="px-2 py-1 text-[11px] font-medium text-[#1D4ED8] hover:underline cursor-pointer"
                 >
                   Expand All
                 </button>
                 <button
                   type="button"
                   onClick={() => setAllCollapsed(true)}
-                  className="px-2 py-1 text-[10px] font-bold text-slate-500 hover:bg-slate-100 rounded-md cursor-pointer"
+                  className="px-2 py-1 text-[11px] font-medium text-[#575752] hover:underline cursor-pointer"
                 >
                   Collapse All
                 </button>
@@ -325,21 +325,21 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
 
       {/* Semester -> Subject Sections */}
       {semesterGroups.length > 0 ? (
-        <div className="space-y-8">
+        <div className="space-y-6">
           {semesterGroups.map((semGroup) => (
-            <section key={semGroup.semester} className="space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                <h3 className="text-base font-black text-[#1E293B] flex items-center gap-2">
-                  <span className="px-2.5 py-1 bg-[#1E293B] text-white text-[11px] font-black rounded-lg uppercase tracking-wider">
-                    Semester {semGroup.semester}
+            <section key={semGroup.semester} className="space-y-3">
+              <div className="flex items-center justify-between border-b border-[#E5E5DF] pb-2">
+                <h3 className="text-sm font-semibold text-[#141413] flex items-center gap-2.5">
+                  <span className="px-2 py-0.5 bg-[#141413] text-white text-[11px] font-mono rounded">
+                    SEM {semGroup.semester}
                   </span>
-                  <span className="text-xs font-bold text-slate-400">
-                    {semGroup.subjects.length} {semGroup.subjects.length === 1 ? 'Subject' : 'Subjects'} • {semGroup.totalNotes} {semGroup.totalNotes === 1 ? 'Note' : 'Notes'}
+                  <span className="text-xs text-[#575752]">
+                    {semGroup.subjects.length} {semGroup.subjects.length === 1 ? 'Subject' : 'Subjects'} · {semGroup.totalNotes} {semGroup.totalNotes === 1 ? 'Note' : 'Notes'}
                   </span>
                 </h3>
               </div>
 
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {semGroup.subjects.map((subGroup) => {
                   const sectionId = `${semGroup.semester}-${subGroup.subjectKey}`;
                   const isCollapsed = !!collapsedSubjects[sectionId];
@@ -347,38 +347,38 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                   return (
                     <div
                       key={sectionId}
-                      className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden"
+                      className="bg-white rounded-xl border border-[#E5E5DF] overflow-hidden"
                     >
                       <button
                         type="button"
                         onClick={() => toggleSubjectCollapse(sectionId)}
-                        className="w-full px-6 py-4 bg-slate-50/70 hover:bg-slate-100/70 transition-colors flex items-center justify-between gap-4 cursor-pointer text-left"
+                        className="w-full px-5 py-3.5 bg-[#FBFBF9] hover:bg-[#F1F1EC]/70 transition-colors flex items-center justify-between gap-4 cursor-pointer text-left"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-                            <BookOpen size={18} />
+                          <div className="w-8 h-8 rounded-lg bg-[#EEF2FF] border border-[#C7D2FE] text-[#1D4ED8] flex items-center justify-center shrink-0">
+                            <BookOpen size={15} />
                           </div>
                           <div className="min-w-0">
-                            <h4 className="text-sm font-black text-[#1E293B] truncate">
+                            <h4 className="text-sm font-semibold text-[#141413] truncate">
                               {subGroup.subjectLabel}
                             </h4>
-                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                              Semester {semGroup.semester} • {subGroup.notes.length}{' '}
+                            <p className="text-[11px] text-[#8A8A83]">
+                              Semester {semGroup.semester} · {subGroup.notes.length}{' '}
                               {subGroup.notes.length === 1 ? 'Note' : 'Notes'}
                             </p>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0 text-slate-400">
-                          <span className="px-2.5 py-1 bg-white border border-slate-200 rounded-full text-[10px] font-black text-indigo-600">
+                        <div className="flex items-center gap-2 shrink-0 text-[#8A8A83]">
+                          <span className="px-2 py-0.5 bg-white border border-[#E5E5DF] rounded-md text-[11px] font-mono text-[#141413]">
                             {subGroup.notes.length}
                           </span>
-                          {isCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+                          {isCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
                         </div>
                       </button>
 
                       {!isCollapsed && (
-                        <div className="divide-y divide-slate-100">
+                        <div className="divide-y divide-[#E5E5DF]">
                           {subGroup.notes.map((note) => {
                             const isLiked = likedIds.has(note.id);
                             return (

@@ -230,39 +230,39 @@ export default function FocusPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
 
-      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10 max-w-5xl mx-auto flex flex-col gap-8">
+      <main className="flex-1 lg:ml-64 p-5 pt-20 lg:pt-8 lg:p-10 max-w-5xl mx-auto w-full flex flex-col gap-6">
         
         {/* Header */}
-        <header className="flex justify-between items-start gap-4">
-          <div>
-            <h1 className="text-3xl font-black text-[#1E293B]">Focus Space</h1>
-            <p className="text-[#64748B] font-medium mt-1">Immersive Pomodoro timer & ambient sound mixer</p>
+        <header className="pb-5 border-b border-[#E5E5DF] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+              Deep Work Timer
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">Focus Space</h1>
+            <p className="text-sm text-[#575752]">Distraction-free Pomodoro intervals and ambient sound mixer.</p>
           </div>
           
-          <div className="px-4 py-2 bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs font-black rounded-xl flex items-center gap-1.5 shadow-sm">
-            <Flame size={14} className="text-orange-500 animate-bounce" />
+          <div className="px-3.5 py-2 bg-white border border-[#E5E5DF] text-[#141413] text-xs font-mono font-medium rounded-lg inline-flex items-center gap-2 shrink-0">
+            <Flame size={14} className="text-[#B45309]" />
             Sessions Completed: {completedSessions}
           </div>
         </header>
 
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-8 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
           
           {/* Left panel: Circular Timer */}
-          <div className="lg:col-span-3 bg-white border border-slate-100 rounded-3xl p-8 shadow-sm flex flex-col items-center gap-8 relative overflow-hidden">
-            
-            {/* Ambient glows */}
-            <div className="absolute top-[-100px] left-[-100px] w-64 h-64 bg-indigo-100/30 blur-[60px] rounded-full -z-10 animate-pulse" />
+          <div className="lg:col-span-3 bg-white border border-[#E5E5DF] rounded-xl p-7 sm:p-8 flex flex-col items-center gap-7">
             
             {/* Mode Selector tabs */}
-            <div className="flex gap-2 p-1 bg-slate-50 border border-slate-100 rounded-xl w-full max-w-xs justify-center shrink-0">
+            <div className="flex gap-1 p-1 bg-[#F1F1EC] border border-[#E5E5DF] rounded-lg w-full max-w-xs justify-center shrink-0">
               {(['study', 'short', 'long'] as const).map(m => (
                 <button
                   key={m}
                   onClick={() => changeMode(m)}
-                  className={`flex-1 py-2 text-xs font-bold rounded-lg uppercase tracking-wider transition-all cursor-pointer ${mode === m ? 'bg-[#1E293B] text-white shadow-md' : 'text-slate-500 hover:text-slate-800'}`}
+                  className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${mode === m ? 'bg-white text-[#141413] shadow-xs' : 'text-[#575752] hover:text-[#141413]'}`}
                 >
                   {m === 'study' ? 'Focus' : m === 'short' ? 'Short' : 'Long'}
                 </button>
@@ -277,7 +277,7 @@ export default function FocusPage() {
                   cx="140"
                   cy="140"
                   r={radius}
-                  className="stroke-slate-100"
+                  className="stroke-[#F1F1EC]"
                   strokeWidth="8"
                   fill="transparent"
                 />
@@ -286,7 +286,7 @@ export default function FocusPage() {
                   cx="140"
                   cy="140"
                   r={radius}
-                  className={mode === 'study' ? 'stroke-indigo-600' : mode === 'short' ? 'stroke-green-500' : 'stroke-blue-500'}
+                  className={mode === 'study' ? 'stroke-[#1D4ED8]' : mode === 'short' ? 'stroke-[#15803D]' : 'stroke-[#141413]'}
                   strokeWidth="8"
                   fill="transparent"
                   strokeDasharray={circumference}

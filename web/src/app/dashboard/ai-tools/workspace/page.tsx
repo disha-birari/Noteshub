@@ -385,7 +385,7 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
   if (!mounted) return null;
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
 
       {/* Global flip styles */}
@@ -422,82 +422,80 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
         }
       `}</style>
 
-      <main className="flex-1 lg:ml-64 flex flex-col h-screen overflow-hidden">
+      <main className="flex-1 lg:ml-64 flex flex-col h-screen pt-14 lg:pt-0 overflow-hidden">
         
         {/* Workspace Top Header */}
-        <header className="p-4 lg:p-6 bg-white border-b border-[#E2E8F0] flex justify-between items-center shrink-0 shadow-sm z-10">
-          <div className="flex items-center gap-4">
+        <header className="px-6 py-4 bg-[#FBFBF9] border-b border-[#E5E5DF] flex justify-between items-center shrink-0 z-10">
+          <div className="flex items-center gap-3.5">
             <button 
               onClick={() => router.push('/dashboard/ai-tools')}
-              className="p-2 hover:bg-slate-50 rounded-xl transition-colors text-slate-400 hover:text-slate-900 cursor-pointer"
+              className="p-2 hover:bg-[#F1F1EC] rounded-lg transition-colors text-[#575752] hover:text-[#141413] cursor-pointer"
             >
-              <ArrowLeft size={20} />
+              <ArrowLeft size={18} />
             </button>
-            <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center font-bold">
+            <div className="w-9 h-9 bg-[#EEF2FF] text-[#1D4ED8] border border-[#C7D2FE] rounded-lg flex items-center justify-center font-bold text-sm">
               {noteInfo?.title ? noteInfo.title.charAt(0) : (queryTopic ? queryTopic.charAt(0) : 'S')}
             </div>
             <div>
-              <h1 className="text-base font-bold text-[#1E293B]">
+              <h1 className="text-base font-bold text-[#141413]">
                 {noteInfo?.title || queryTopic || 'AI Study Suite'}
               </h1>
-              <p className="text-xs text-[#64748B] font-medium uppercase tracking-wider">
+              <p className="text-xs text-[#575752] font-mono">
                 {noteInfo?.subject || 'Dynamic revision workspace'}
               </p>
             </div>
           </div>
 
-          <div className="flex gap-2">
-            <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest px-3 py-1 bg-indigo-50 rounded-full border border-indigo-100">
-              Interactive workspace
-            </span>
-          </div>
+          <span className="text-[11px] font-mono text-[#575752] px-2.5 py-1 bg-white rounded-md border border-[#E5E5DF]">
+            Study Workspace
+          </span>
         </header>
 
         {/* Tab Selection Bar */}
-        <div className="px-6 bg-white border-b border-[#E2E8F0] flex justify-between items-center shrink-0">
+        <div className="px-6 bg-white border-b border-[#E5E5DF] flex justify-between items-center shrink-0">
           <div className="flex gap-6 overflow-x-auto scrollbar-none">
             <button
               onClick={() => setActiveTab('summary')}
-              className={`py-4 text-xs font-black uppercase tracking-wider relative cursor-pointer transition-colors whitespace-nowrap ${
-                activeTab === 'summary' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+              className={`py-3.5 text-xs font-semibold relative cursor-pointer transition-colors whitespace-nowrap ${
+                activeTab === 'summary' ? 'text-[#141413]' : 'text-[#8A8A83] hover:text-[#141413]'
               }`}
             >
-              📝 Summary & Cheatsheet
+              Summary &amp; Cheatsheet
               {activeTab === 'summary' && (
-                <motion.div layoutId="workspace-tab-bar" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+                <motion.div layoutId="workspace-tab-bar" className="absolute bottom-0 inset-x-0 h-0.5 bg-[#1D4ED8]" />
               )}
             </button>
             <button
               onClick={() => setActiveTab('flashcards')}
-              className={`py-4 text-xs font-black uppercase tracking-wider relative cursor-pointer transition-colors whitespace-nowrap ${
-                activeTab === 'flashcards' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+              className={`py-3.5 text-xs font-semibold relative cursor-pointer transition-colors whitespace-nowrap ${
+                activeTab === 'flashcards' ? 'text-[#141413]' : 'text-[#8A8A83] hover:text-[#141413]'
               }`}
             >
-              🃏 3D Flashcards
+              3D Flashcards
               {activeTab === 'flashcards' && (
-                <motion.div layoutId="workspace-tab-bar" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+                <motion.div layoutId="workspace-tab-bar" className="absolute bottom-0 inset-x-0 h-0.5 bg-[#1D4ED8]" />
               )}
             </button>
             <button
               onClick={() => setActiveTab('quiz')}
-              className={`py-4 text-xs font-black uppercase tracking-wider relative cursor-pointer transition-colors whitespace-nowrap ${
-                activeTab === 'quiz' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+              className={`py-3.5 text-xs font-semibold relative cursor-pointer transition-colors whitespace-nowrap ${
+                activeTab === 'quiz' ? 'text-[#141413]' : 'text-[#8A8A83] hover:text-[#141413]'
               }`}
             >
-              ✏️ Practice Quiz
+              Practice Quiz
               {activeTab === 'quiz' && (
-                <motion.div layoutId="workspace-tab-bar" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+                <motion.div layoutId="workspace-tab-bar" className="absolute bottom-0 inset-x-0 h-0.5 bg-[#1D4ED8]" />
               )}
             </button>
             <button
               onClick={() => setActiveTab('chat')}
-              className={`py-4 text-xs font-black uppercase tracking-wider relative cursor-pointer transition-colors whitespace-nowrap ${
-                activeTab === 'chat' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+              className={`py-3.5 text-xs font-semibold relative cursor-pointer transition-colors whitespace-nowrap ${
+                activeTab === 'chat' ? 'text-[#141413]' : 'text-[#8A8A83] hover:text-[#141413]'
               }`}
             >
-              💬 Grounded AI Tutor
+              Grounded AI Tutor
               {activeTab === 'chat' && (
-                <motion.div layoutId="workspace-tab-bar" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+                <motion.div layoutId="workspace-tab-bar" className="absolute bottom-0 inset-x-0 h-0.5 bg-[#1D4ED8]" />
               )}
             </button>
           </div>
@@ -1102,24 +1100,24 @@ Description: ${data.description || 'Syllabus and study notes on ' + data.title +
                     </div>
 
                     {/* Quick Study Aids Tags */}
-                    <div className="px-4 py-2 border-t border-slate-50 bg-slate-50/50 flex gap-2 overflow-x-auto whitespace-nowrap scrollbar-none shrink-0">
+                    <div className="px-4 py-2 border-t border-[#E5E5DF] bg-[#FBFBF9] flex gap-2 overflow-x-auto whitespace-nowrap scrollbar-none shrink-0">
                       <button
                         onClick={() => triggerQuickPrompt("What are the most critical concepts here?")}
-                        className="px-3 py-1.5 bg-white hover:bg-indigo-50 hover:text-indigo-600 text-slate-600 font-bold border border-slate-100 rounded-xl text-[10px] cursor-pointer transition-all shrink-0 shadow-sm"
+                        className="px-3 py-1.5 bg-white hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-[#575752] font-medium border border-[#E5E5DF] rounded-lg text-xs cursor-pointer transition-colors shrink-0"
                       >
-                        🔥 Focus Concepts
+                        Focus Concepts
                       </button>
                       <button
                         onClick={() => triggerQuickPrompt("Give me a mock exam question on this note content")}
-                        className="px-3 py-1.5 bg-white hover:bg-indigo-50 hover:text-indigo-600 text-slate-600 font-bold border border-slate-100 rounded-xl text-[10px] cursor-pointer transition-all shrink-0 shadow-sm"
+                        className="px-3 py-1.5 bg-white hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-[#575752] font-medium border border-[#E5E5DF] rounded-lg text-xs cursor-pointer transition-colors shrink-0"
                       >
-                        📝 Practice Problem
+                        Practice Problem
                       </button>
                       <button
                         onClick={() => triggerQuickPrompt("Create a simple real-world analogy to explain this")}
-                        className="px-3 py-1.5 bg-white hover:bg-indigo-50 hover:text-indigo-600 text-slate-600 font-bold border border-slate-100 rounded-xl text-[10px] cursor-pointer transition-all shrink-0 shadow-sm"
+                        className="px-3 py-1.5 bg-white hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-[#575752] font-medium border border-[#E5E5DF] rounded-lg text-xs cursor-pointer transition-colors shrink-0"
                       >
-                        💡 Explanatory Analogy
+                        Explanatory Analogy
                       </button>
                     </div>
 

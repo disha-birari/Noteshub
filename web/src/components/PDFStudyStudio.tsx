@@ -209,28 +209,28 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
   );
 
   return (
-    <section className="bg-white rounded-3xl border border-slate-100 shadow-sm p-6 lg:p-8 space-y-6">
+    <section className="bg-white rounded-xl border border-[#E5E5DF] p-6 space-y-5">
       {/* Header + Upload Wizard Trigger */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E5E5DF] pb-4">
         <div>
-          <span className="text-[10px] font-black text-indigo-600 uppercase tracking-widest block">
-            Interactive PDF &amp; Notes Studio
+          <span className="text-[11px] font-mono uppercase tracking-wider text-[#1D4ED8] block">
+            PDF &amp; Notes Studio
           </span>
-          <h2 className="text-2xl font-black text-[#1E293B] mt-0.5">
+          <h2 className="text-lg font-bold text-[#141413] mt-0.5">
             Quiz, Summarize &amp; Mock Exam from Notes
           </h2>
-          <p className="text-xs text-slate-500 font-medium mt-1">
-            Add your notes or upload a PDF to take a quiz, get summarized notes, or sit a timed mock exam on the extracted questions.
+          <p className="text-xs text-[#575752] mt-0.5">
+            Upload a PDF or pick a library note to generate quizzes, structured summaries, or timed mock exams.
           </p>
         </div>
 
         <button
           type="button"
           onClick={onOpenUploadWizard}
-          className="h-11 px-4 bg-[#1E293B] hover:bg-black text-white rounded-xl text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer shadow-sm"
+          className="h-9 px-3.5 bg-[#141413] hover:bg-[#272725] text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
         >
-          <Upload size={15} />
-          Add Notes (3-Step Upload)
+          <Upload size={14} />
+          Add Notes
         </button>
       </div>
 
@@ -242,18 +242,18 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
             setMode('quiz');
             setError('');
           }}
-          className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-center gap-3 ${
+          className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-3 ${
             mode === 'quiz'
-              ? 'border-emerald-500 bg-emerald-50/40'
-              : 'border-slate-100 bg-slate-50/60 hover:border-slate-200'
+              ? 'border-[#15803D] bg-[#ECFDF5]/60'
+              : 'border-[#E5E5DF] bg-[#FBFBF9] hover:border-[#D6D6CE]'
           }`}
         >
-          <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-            <HelpCircle size={20} />
+          <div className="w-9 h-9 rounded-lg bg-[#ECFDF5] border border-[#BBF7D0] text-[#15803D] flex items-center justify-center shrink-0">
+            <HelpCircle size={17} />
           </div>
           <div>
-            <p className="text-sm font-black text-slate-900">1. Quiz</p>
-            <p className="text-[11px] font-semibold text-slate-500">Add notes &amp; answer MCQ questions</p>
+            <p className="text-sm font-semibold text-[#141413]">01. Quiz</p>
+            <p className="text-xs text-[#575752]">Practice generated MCQs</p>
           </div>
         </button>
 
@@ -263,18 +263,18 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
             setMode('summarize');
             setError('');
           }}
-          className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-center gap-3 ${
+          className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-3 ${
             mode === 'summarize'
-              ? 'border-indigo-500 bg-indigo-50/40'
-              : 'border-slate-100 bg-slate-50/60 hover:border-slate-200'
+              ? 'border-[#1D4ED8] bg-[#EEF2FF]/60'
+              : 'border-[#E5E5DF] bg-[#FBFBF9] hover:border-[#D6D6CE]'
           }`}
         >
-          <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
-            <FileEdit size={20} />
+          <div className="w-9 h-9 rounded-lg bg-[#EEF2FF] border border-[#C7D2FE] text-[#1D4ED8] flex items-center justify-center shrink-0">
+            <FileEdit size={17} />
           </div>
           <div>
-            <p className="text-sm font-black text-slate-900">2. Summarize</p>
-            <p className="text-[11px] font-semibold text-slate-500">Add notes &amp; get summarized notes</p>
+            <p className="text-sm font-semibold text-[#141413]">02. Summarize</p>
+            <p className="text-xs text-[#575752]">Structured revision notes</p>
           </div>
         </button>
 
@@ -284,18 +284,18 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
             setMode('mock-exam');
             setError('');
           }}
-          className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer flex items-center gap-3 ${
+          className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer flex items-center gap-3 ${
             mode === 'mock-exam'
-              ? 'border-violet-500 bg-violet-50/40'
-              : 'border-slate-100 bg-slate-50/60 hover:border-slate-200'
+              ? 'border-[#141413] bg-[#F1F1EC]'
+              : 'border-[#E5E5DF] bg-[#FBFBF9] hover:border-[#D6D6CE]'
           }`}
         >
-          <div className="w-10 h-10 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
-            <Timer size={20} />
+          <div className="w-9 h-9 rounded-lg bg-white border border-[#E5E5DF] text-[#141413] flex items-center justify-center shrink-0">
+            <Timer size={17} />
           </div>
           <div>
-            <p className="text-sm font-black text-slate-900">3. Mock Exam</p>
-            <p className="text-[11px] font-semibold text-slate-500">Timed exam from extracted PDF</p>
+            <p className="text-sm font-semibold text-[#141413]">03. Mock Exam</p>
+            <p className="text-xs text-[#575752]">Timed test from PDF</p>
           </div>
         </button>
       </div>

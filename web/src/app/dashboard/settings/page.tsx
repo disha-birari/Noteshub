@@ -125,34 +125,37 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
-      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10 max-w-3xl mx-auto flex flex-col gap-8">
-        <header>
-          <h1 className="text-3xl font-black text-[#1E293B] flex items-center gap-3">
-            <Settings size={28} className="text-indigo-600" />
+      <main className="flex-1 lg:ml-64 p-5 pt-20 lg:pt-8 lg:p-10 max-w-3xl mx-auto w-full flex flex-col gap-6">
+        <header className="pb-5 border-b border-[#E5E5DF]">
+          <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+            Preferences
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight flex items-center gap-2.5 mt-0.5">
+            <Settings size={22} className="text-[#1D4ED8]" />
             Account &amp; Curriculum Settings
           </h1>
-          <p className="text-[#64748B] font-medium mt-1">
-            Manage your academic specialization, semester, and study tracker preferences
+          <p className="text-sm text-[#575752] mt-0.5">
+            Manage your academic specialization, semester, verified university, and tracker settings.
           </p>
         </header>
 
-        <section className="bg-white rounded-3xl border border-[#F1F5F9] shadow-sm p-6 lg:p-8 flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-            <User size={24} />
+        <section className="bg-white rounded-xl border border-[#E5E5DF] p-5 flex items-center gap-4">
+          <div className="w-11 h-11 rounded-lg bg-[#EEF2FF] border border-[#C7D2FE] text-[#1D4ED8] flex items-center justify-center shrink-0">
+            <User size={20} />
           </div>
           <div className="min-w-0">
-            <h2 className="font-bold text-lg text-[#1E293B] truncate">
+            <h2 className="font-semibold text-sm text-[#141413] truncate">
               {user.displayName || 'Student'}
             </h2>
-            <p className="text-sm text-[#64748B] truncate">{user.email}</p>
+            <p className="text-xs text-[#575752] truncate">{user.email}</p>
           </div>
         </section>
 
         <form
           onSubmit={handleSave}
-          className="bg-white rounded-3xl border border-[#F1F5F9] shadow-sm p-6 lg:p-8 space-y-6"
+          className="bg-white rounded-xl border border-[#E5E5DF] p-6 space-y-5"
         >
           <div className="space-y-2">
             <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">

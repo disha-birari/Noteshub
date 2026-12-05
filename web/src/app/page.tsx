@@ -1,349 +1,473 @@
 "use client";
 
 import React from 'react';
-import { motion } from "framer-motion";
+import { motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
-import { Button } from "@/components/ui/button";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BookOpen,
+  CalendarCheck,
+  Check,
+  FileSearch,
+  Layers,
+  Mic,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Users,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/useAuth';
+import BrandLogo from '@/components/BrandLogo';
 
 export default function LandingPage() {
   const router = useRouter();
   const { user, loading } = useAuth();
 
   return (
-    <div className="min-h-screen bg-[#F9FAFB] font-inter antialiased overflow-x-hidden w-full">
-      {/* Header / Navbar */}
-      <nav className="sticky top-0 z-50 w-full bg-white/80 backdrop-blur-md border-b border-[#E2E8F0]">
-        <div className="max-w-[1200px] mx-auto h-16 px-6 flex items-center justify-between">
-          <div className="flex items-center gap-3 cursor-pointer" onClick={() => router.push('/')}>
-            <div className="w-8 h-8 bg-[#1E293B] rounded-sm transform rotate-45 flex items-center justify-center">
-               <div className="w-4 h-4 bg-white/20 rounded-full" />
-            </div>
-            <span className="text-[20px] font-bold text-[#1E293B] tracking-tight">Noteshub</span>
-          </div>
-          
-          <div className="hidden md:flex items-center gap-10">
-            <button onClick={() => router.push(user ? '/dashboard/library?tab=browse' : '/auth')} className="text-sm font-semibold text-[#475569] hover:text-[#1E293B] transition-colors cursor-pointer">Find Notes</button>
-            <button onClick={() => router.push(user ? '/dashboard/library' : '/auth')} className="text-sm font-semibold text-[#475569] hover:text-[#1E293B] transition-colors cursor-pointer">My Library</button>
-            <button onClick={() => router.push(user ? '/dashboard/ai-tools' : '/auth')} className="text-sm font-semibold text-[#475569] hover:text-[#1E293B] transition-colors cursor-pointer">AI Studio</button>
+    <div className="min-h-screen bg-[#F6F6F3] text-[#141413] antialiased overflow-x-hidden">
+      {/* Top Navigation */}
+      <nav className="sticky top-0 z-50 w-full bg-[#F6F6F3]/90 backdrop-blur-md border-b border-[#E5E5DF]">
+        <div className="max-w-6xl mx-auto h-16 px-6 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => router.push('/')}
+            className="cursor-pointer"
+          >
+            <BrandLogo size="md" />
+          </button>
+
+          <div className="hidden md:flex items-center gap-8">
+            <button
+              type="button"
+              onClick={() => router.push(user ? '/dashboard/library?tab=browse' : '/auth')}
+              className="text-[13px] font-medium text-[#575752] hover:text-[#141413] transition-colors cursor-pointer"
+            >
+              Notes Library
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push(user ? '/dashboard/ai-tools' : '/auth')}
+              className="text-[13px] font-medium text-[#575752] hover:text-[#141413] transition-colors cursor-pointer"
+            >
+              AI Study Center
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push(user ? '/dashboard/voice' : '/auth')}
+              className="text-[13px] font-medium text-[#575752] hover:text-[#141413] transition-colors cursor-pointer"
+            >
+              Voice Assistant
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push(user ? '/dashboard/circles' : '/auth')}
+              className="text-[13px] font-medium text-[#575752] hover:text-[#141413] transition-colors cursor-pointer"
+            >
+              Study Circles
+            </button>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             {loading ? (
-              <div className="w-8 h-8 border-2 border-[#1E293B] border-t-transparent rounded-full animate-spin" />
+              <div className="w-5 h-5 border-2 border-[#141413] border-t-transparent rounded-full animate-spin" />
             ) : user ? (
-              <Button 
-                className="bg-[#1E293B] text-white text-sm font-bold h-10 px-5 rounded-lg hover:opacity-90 transition-opacity"
+              <Button
+                className="bg-[#141413] text-white text-[13px] font-semibold h-9 px-4 rounded-lg hover:bg-[#272725] cursor-pointer"
                 onClick={() => router.push('/dashboard')}
               >
-                Dashboard
+                Open Workspace <ArrowRight size={14} className="ml-1.5" />
               </Button>
             ) : (
-              <Button 
-                className="bg-primary text-white text-sm font-bold h-10 px-5 rounded-lg hover:opacity-90 transition-opacity"
-                onClick={() => router.push('/signup')}
-              >
-                Get Started Free
-              </Button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => router.push('/auth')}
+                  className="hidden sm:inline-flex text-[13px] font-semibold text-[#575752] hover:text-[#141413] px-3 py-1.5 cursor-pointer"
+                >
+                  Sign in
+                </button>
+                <Button
+                  className="bg-[#141413] text-white text-[13px] font-semibold h-9 px-4 rounded-lg hover:bg-[#272725] cursor-pointer"
+                  onClick={() => router.push('/signup')}
+                >
+                  Get Started
+                </Button>
+              </>
             )}
           </div>
         </div>
       </nav>
 
-      <main className="max-w-[1200px] mx-auto px-6">
-        {/* Hero Section */}
-        <section className="py-16 md:py-32 grid lg:grid-cols-2 gap-8 md:gap-12 items-center">
-          <motion.div 
-            initial={{ opacity: 0, y: 20 }}
+      <main className="max-w-6xl mx-auto px-6">
+        {/* Editorial Hero */}
+        <section className="py-14 md:py-24 grid lg:grid-cols-12 gap-12 items-center">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-            className="flex flex-col gap-8"
+            transition={{ duration: 0.45 }}
+            className="lg:col-span-6 space-y-6"
           >
-            <h1 className="text-[36px] sm:text-[48px] md:text-[56px] lg:text-[72px] font-extrabold leading-[1.05] tracking-tight text-[#1E293B]">
-              Find Your<br />Perfect Notes<br />with AI Power
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#E5E5DF] text-xs font-medium text-[#575752]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#1D4ED8]" />
+              Built for engineering semesters, verified universities &amp; AI prep
+            </div>
+
+            <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-extrabold tracking-[-0.03em] leading-[1.06] text-[#141413]">
+              Academic notes,{' '}
+              <span className="font-editorial italic font-normal text-[#1D4ED8]">
+                structured
+              </span>{' '}
+              for deep exam mastery.
             </h1>
-            <p className="text-base md:text-[20px] text-[#64748B] leading-[1.5] max-w-[576px]">
-              Stop scrolling through endless folders. Our AI matches you with study materials that fit your course syllabus and learning style perfectly.
+
+            <p className="text-base sm:text-[17px] text-[#575752] leading-relaxed max-w-xl">
+              Organize semester notes without duplicate clutter, convert recorded lectures into vector-indexed summaries and deadlines, and test yourself inside a grounded AI workspace.
             </p>
-            <div className="flex flex-wrap gap-4 mt-2">
-              <Button 
-                className="h-14 px-8 bg-[#1E293B] text-white text-base font-bold rounded-xl hover:bg-[#334155] transition-all"
-                onClick={() => router.push(user ? '/dashboard' : '/auth')}
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Button
+                className="h-11 px-6 bg-[#141413] text-white text-sm font-semibold rounded-lg hover:bg-[#272725] cursor-pointer"
+                onClick={() => router.push(user ? '/dashboard' : '/signup')}
               >
-                {user ? 'Go to Library' : 'Start Finding Notes'}
+                {user ? 'Open Dashboard' : 'Start Studying Free'}
+                <ArrowRight size={15} className="ml-2" />
               </Button>
-              <Button 
+              <Button
                 variant="outline"
-                className="h-14 px-8 bg-white text-[#1E293B] text-base font-bold rounded-xl border-2 border-[#E2E8F0] hover:bg-[#F8FAFC] transition-all"
-                onClick={() => document.getElementById('smart-scan')?.scrollIntoView({ behavior: 'smooth' })}
+                className="h-11 px-5 bg-white text-[#141413] text-sm font-semibold rounded-lg border border-[#E5E5DF] hover:bg-[#F1F1EC] cursor-pointer"
+                onClick={() =>
+                  document.getElementById('architecture-grid')?.scrollIntoView({ behavior: 'smooth' })
+                }
               >
-                Watch Demo
+                Explore Platform
               </Button>
             </div>
-            
-            <div className="flex items-center gap-3 mt-4">
-              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-sm font-medium text-[#64748B]">Real-time cloud sync across desktop &amp; mobile</span>
+
+            <div className="pt-4 border-t border-[#E5E5DF] grid grid-cols-3 gap-4 max-w-md">
+              <div>
+                <p className="text-lg font-bold text-[#141413] tabular-nums">5 Branches</p>
+                <p className="text-xs text-[#8A8A83]">Semesters 1–8 mapped</p>
+              </div>
+              <div>
+                <p className="text-lg font-bold text-[#141413] tabular-nums">4-Layer</p>
+                <p className="text-xs text-[#8A8A83]">OCR &amp; dHash dedupe</p>
+              </div>
+              <div>
+                <p className="text-lg font-bold text-[#141413] tabular-nums">Whisper + RAG</p>
+                <p className="text-xs text-[#8A8A83]">Grounded AI tools</p>
+              </div>
             </div>
           </motion.div>
 
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.8, delay: 0.2 }}
-            className="relative"
+          {/* Realistic Product Preview Frame */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.1 }}
+            className="lg:col-span-6"
           >
-            {/* Background Glows */}
-            <div className="absolute top-[-40px] right-[-40px] w-64 h-64 bg-blue-100/50 blur-[40px] rounded-full -z-10" />
-            <div className="absolute bottom-[-10px] left-[-40px] w-64 h-64 bg-slate-200/50 blur-[40px] rounded-full -z-10" />
-            
-            <div className="bg-white border border-[#F1F5F9] rounded-2xl shadow-[0px_20px_50px_rgba(0,0,0,0.05)] p-8">
-              <div className="w-full bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-4 flex items-center gap-3 mb-8">
-                <span className="material-symbols-outlined text-[#94A3B8] text-[20px]">search</span>
-                <span className="text-sm font-medium text-[#94A3B8]">Search semester &amp; subject notes in real time...</span>
-              </div>
-              
-              <div className="bg-white border border-[#F1F5F9] rounded-xl p-6 shadow-[0px_1px_2px_rgba(0,0,0,0.05)] mb-4">
-                <div className="flex justify-between items-start mb-4">
-                  <span className="px-2 py-1 bg-[#EFF6FF] text-[#2563EB] text-[10px] font-bold uppercase rounded-md tracking-wider">Semester Library</span>
-                  <span className="text-xs text-[#CBD5E1]">Live Sync</span>
+            <div className="bg-white border border-[#E5E5DF] rounded-2xl shadow-[0_16px_40px_-16px_rgba(20,20,19,0.1)] overflow-hidden">
+              {/* Window Top Chrome */}
+              <div className="px-4 py-3 bg-[#FBFBF9] border-b border-[#E5E5DF] flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#E5E5DF]" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#E5E5DF]" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#E5E5DF]" />
                 </div>
-                <h3 className="font-bold text-[#1E293B] text-base mb-1">Personal Likes, Bookmarks &amp; Downloads</h3>
-                <p className="text-xs text-[#94A3B8]">Every student gets their own synced cloud workspace across devices</p>
-              </div>
-              
-              <div className="bg-white border border-[#F1F5F9] rounded-xl p-6 shadow-[0px_1px_2px_rgba(0,0,0,0.05)]">
-                <div className="flex justify-between items-start mb-4">
-                  <span className="px-2 py-1 bg-[#FAF5FF] text-[#9333EA] text-[10px] font-bold uppercase rounded-md tracking-wider">PDF AI Studio</span>
-                  <span className="text-xs text-[#CBD5E1]">Quiz • Summary • Mock Exam</span>
+                <div className="px-3 py-1 rounded-md bg-white border border-[#E5E5DF] text-[11px] font-mono text-[#8A8A83] flex items-center gap-1.5">
+                  <Search size={11} />
+                  Binary Search Trees · Semester 3
                 </div>
-                <h3 className="font-bold text-[#1E293B] text-base mb-1">Extract Any PDF into Practice Tests</h3>
-                <p className="text-xs text-[#94A3B8]">Instant summaries, adaptive quizzes, and timed mock exams</p>
+                <span className="text-[11px] font-mono text-[#15803D] bg-[#ECFDF5] border border-[#BBF7D0] px-2 py-0.5 rounded">
+                  Verified
+                </span>
+              </div>
+
+              {/* Preview Body */}
+              <div className="p-5 space-y-4">
+                <div className="p-4 rounded-xl bg-[#F6F6F3] border border-[#E5E5DF] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-mono font-medium text-[#1D4ED8] bg-[#EEF2FF] border border-[#C7D2FE] px-2 py-0.5 rounded">
+                      Structured AI Overview
+                    </span>
+                    <span className="text-[11px] text-[#8A8A83] font-mono">O(log n) avg</span>
+                  </div>
+                  <p className="text-sm font-semibold text-[#141413]">
+                    Red-Black Trees &amp; Amortized Balancing
+                  </p>
+                  <p className="text-xs text-[#575752] leading-relaxed">
+                    Guarantees worst-case O(log n) search, insertion, and deletion using color invariants and at most 2 rotations per insert.
+                  </p>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div className="p-3.5 rounded-xl bg-white border border-[#E5E5DF] space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#141413]">
+                      <Mic size={14} className="text-[#1D4ED8]" />
+                      Whisper ASR + ReAct
+                    </div>
+                    <p className="text-xs text-[#575752]">
+                      &ldquo;Assignment 3 due Dec 10&rdquo; synced automatically to Study Planner.
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-white border border-[#E5E5DF] space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#141413]">
+                      <ShieldCheck size={14} className="text-[#15803D]" />
+                      Private Storage Guard
+                    </div>
+                    <p className="text-xs text-[#575752]">
+                      Pending uploads stay private with 300s Firebase-verified signed URLs.
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
           </motion.div>
         </section>
 
-        {/* Built for Every Engineering Branch */}
-        <section className="py-16 border-t border-[#F1F5F9]">
-          <div className="text-center mb-10">
-            <h4 className="text-[12px] font-bold text-[#94A3B8] uppercase tracking-[2.4px]">Structured for Engineering Curricula</h4>
-          </div>
-          <div className="flex flex-wrap justify-center items-center gap-8 md:gap-12 text-[#475569]">
-             <div className="text-lg font-black tracking-wide">CSE</div>
-             <div className="text-lg font-black tracking-wide">EE</div>
-             <div className="text-lg font-black tracking-wide">ME</div>
-             <div className="text-lg font-black tracking-wide">CIVIL</div>
-             <div className="text-lg font-black tracking-wide">CHEMICAL</div>
+        {/* Supported Curricula */}
+        <section className="py-8 border-y border-[#E5E5DF] flex flex-wrap items-center justify-between gap-4">
+          <span className="text-xs font-mono uppercase tracking-wider text-[#8A8A83]">
+            Structured Engineering Curricula
+          </span>
+          <div className="flex flex-wrap items-center gap-6 text-xs font-mono font-semibold text-[#575752]">
+            <span>CSE / IT</span>
+            <span>ELECTRICAL (EE)</span>
+            <span>MECHANICAL (ME)</span>
+            <span>CIVIL</span>
+            <span>CHEMICAL</span>
           </div>
         </section>
 
-        {/* Smart-Scan Preview */}
-        <section id="smart-scan" className="py-12 md:py-24 border-t border-[#F1F5F9] grid lg:grid-cols-2 gap-10 md:gap-20 items-center">
-          <div className="flex gap-6 items-stretch">
-             {/* Raw Input Mock */}
-             <div className="flex-1 flex flex-col gap-4">
-                <div className="aspect-[3/4] bg-white border border-[#F1F5F9] rounded-2xl shadow-sm overflow-hidden flex items-center justify-center p-4">
-                   <div className="w-full h-full bg-[#F8FAFC] rounded-lg border-2 border-dashed border-[#E2E8F0] flex flex-col items-center justify-center opacity-50">
-                      <span className="material-symbols-outlined text-[40px] text-[#94A3B8] mb-2">draw</span>
-                      <span className="text-xs text-[#94A3B8] font-bold">RAW INK</span>
-                   </div>
-                </div>
-                <div>
-                   <h4 className="font-bold text-[#1E293B] text-base">Raw Input</h4>
-                   <p className="text-sm text-[#94A3B8]">Handwritten Ink</p>
-                </div>
-             </div>
-             
-             {/* Smart Output Mock */}
-             <div className="flex-1 flex flex-col gap-4 pt-12">
-                <div className="aspect-[3/4] bg-white border border-[#DBEAFE] rounded-2xl shadow-xl overflow-hidden p-6 flex flex-col gap-3">
-                   {[85, 72, 94].map((widthPct, i) => (
-                      <div key={i} className="h-3 bg-[#F8FAFC] rounded-full" style={{ width: `${widthPct}%` }} />
-                   ))}
-                   <div className="my-4 h-24 bg-blue-50 border border-[#DBEAFE] rounded-lg flex items-center justify-center">
-                      <span className="material-symbols-outlined text-[#3B82F6] text-3xl">verified</span>
-                   </div>
-                   <div className="h-3 bg-[#F8FAFC] rounded-full w-[80%]" />
-                </div>
-                <div>
-                   <h4 className="font-bold text-[#2563EB] text-base">Smart Output</h4>
-                   <p className="text-sm text-[#94A3B8]">Searchable PDF</p>
-                </div>
-             </div>
+        {/* Architecture & Features Grid */}
+        <section id="architecture-grid" className="py-16 md:py-24 space-y-10">
+          <div className="max-w-2xl space-y-2">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+              Core Capabilities
+            </span>
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#141413]">
+              Designed like a serious study instrument.
+            </h2>
+            <p className="text-sm sm:text-base text-[#575752]">
+              Every workflow connects cleanly—from uploading handwritten pages to generating exam blueprints and tracking deadlines.
+            </p>
           </div>
 
-          <div className="flex flex-col gap-4">
-            <span className="text-[14px] font-bold text-[#3B82F6] uppercase tracking-[1.4px]">AI Optimization</span>
-            <h2 className="text-[28px] md:text-[48px] font-extrabold text-[#1E293B] leading-[1.1]">Smart-Scan Preview</h2>
-            <p className="text-base md:text-[18px] text-[#64748B] leading-[1.6] mt-4">
-              Say goodbye to messy handwriting. Our proprietary AI transforms your raw ink notes into searchable, organized, and beautifully formatted PDFs in seconds.
-            </p>
-            
-            <div className="flex flex-col gap-5 mt-6">
-               {[
-                 "OCR-powered text recognition",
-                 "Automatic diagram cleaning",
-                 "Instant format normalization"
-               ].map((text, i) => (
-                 <div key={i} className="flex items-center gap-3">
-                    <div className="w-6 h-6 bg-[#EFF6FF] rounded-full flex items-center justify-center">
-                       <span className="material-symbols-outlined text-[#2563EB] text-[14px] font-bold">check</span>
+          <div className="grid md:grid-cols-3 gap-5">
+            {[
+              {
+                num: '01',
+                icon: Layers,
+                title: 'Semester & Subject Library',
+                desc: 'Browse verified university notes neatly grouped by branch, semester, and subject with handwritten note support and 4-layer duplicate blocking.',
+                cta: 'Open Library',
+                href: user ? '/dashboard/library' : '/auth',
+              },
+              {
+                num: '02',
+                icon: Sparkles,
+                title: 'Grounded AI Study Studio',
+                desc: 'Turn any PDF or syllabus into structured Markdown summaries, 3D flashcards, timed mock exams, and PYQ weightage blueprints.',
+                cta: 'Explore AI Center',
+                href: user ? '/dashboard/ai-tools' : '/auth',
+              },
+              {
+                num: '03',
+                icon: CalendarCheck,
+                title: 'Voice Lecture ReAct Agent',
+                desc: 'Record lectures with Whisper ASR, vectorize notes for semantic search, enrich concepts from the web, and auto-schedule tasks.',
+                cta: 'Try Voice Assistant',
+                href: user ? '/dashboard/voice' : '/auth',
+              },
+            ].map((item) => (
+              <div
+                key={item.num}
+                className="bg-white border border-[#E5E5DF] rounded-xl p-6 flex flex-col justify-between gap-6 hover:border-[#C7D2FE] transition-colors"
+              >
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div className="w-9 h-9 rounded-lg bg-[#F1F1EC] border border-[#E5E5DF] flex items-center justify-center text-[#141413]">
+                      <item.icon size={17} />
                     </div>
-                    <span className="text-[#334155] font-medium text-base">{text}</span>
-                 </div>
-               ))}
+                    <span className="text-xs font-mono text-[#8A8A83]">{item.num}</span>
+                  </div>
+                  <div className="space-y-2">
+                    <h3 className="text-base font-bold text-[#141413]">{item.title}</h3>
+                    <p className="text-sm text-[#575752] leading-relaxed">{item.desc}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => router.push(item.href)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D4ED8] hover:text-[#1E40AF] cursor-pointer w-fit"
+                >
+                  {item.cta} <ArrowUpRight size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* OCR & Verification Highlight */}
+        <section id="smart-scan" className="py-16 border-t border-[#E5E5DF] grid lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6 grid sm:grid-cols-2 gap-4">
+            <div className="bg-white border border-[#E5E5DF] rounded-xl p-5 space-y-3">
+              <div className="flex items-center justify-between text-xs font-mono text-[#8A8A83]">
+                <span>INPUT</span>
+                <span>IMAGE / PDF</span>
+              </div>
+              <div className="h-32 rounded-lg border border-dashed border-[#D6D6CE] bg-[#FBFBF9] flex flex-col items-center justify-center gap-2 text-[#8A8A83]">
+                <FileSearch size={24} />
+                <span className="text-xs font-medium">Handwritten Pages</span>
+              </div>
+              <p className="text-xs text-[#575752]">
+                Local WASM Tesseract OCR &amp; PDF.js extract selectable text in-browser before upload.
+              </p>
+            </div>
+
+            <div className="bg-white border border-[#C7D2FE] rounded-xl p-5 space-y-3">
+              <div className="flex items-center justify-between text-xs font-mono text-[#1D4ED8]">
+                <span>VERIFIED</span>
+                <span>PRIVATE CLOUD</span>
+              </div>
+              <div className="h-32 rounded-lg bg-[#EEF2FF]/60 border border-[#C7D2FE] p-3 flex flex-col justify-between">
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-[#141413]">Deduplication Gate Passed</div>
+                  <div className="text-[11px] font-mono text-[#575752]">SHA-256 + Text + 64-bit dHash</div>
+                </div>
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#15803D]">
+                  <Check size={13} /> Approved &amp; Searchable
+                </div>
+              </div>
+              <p className="text-xs text-[#575752]">
+                Real universities validated via ROR v2 Registry; pending notes stay protected.
+              </p>
             </div>
           </div>
-        </section>
 
-        {/* Study Circles */}
-        <section className="py-24 border-t border-[#F1F5F9]">
-           <div className="text-center flex flex-col items-center gap-4 mb-16">
-              <span className="text-[14px] font-bold text-[#3B82F6] uppercase tracking-[1.4px]">Collaboration</span>
-               <h2 className="text-[28px] md:text-[48px] font-extrabold text-[#1E293B] leading-[1.1]">Study Circles</h2>
-               <p className="text-base md:text-[18px] text-[#64748B] max-w-[672px] leading-[1.6] px-4 md:px-0">
-                  Don&apos;t study alone. Join live collaborative rooms where students from your courses share real-time insights and materials.
-               </p>
-           </div>
-           
-           <div className="grid md:grid-cols-3 gap-8">
+          <div className="lg:col-span-6 space-y-5">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+              Document Intelligence
+            </span>
+            <h2 className="text-3xl font-bold tracking-tight text-[#141413]">
+              Clean, verified repositories without duplicate PDFs.
+            </h2>
+            <p className="text-sm sm:text-base text-[#575752] leading-relaxed">
+              Every uploaded file goes through client-side OCR, perceptual visual hashing, and moderation checks so students always find trustworthy course material.
+            </p>
+            <div className="space-y-2.5 pt-1">
               {[
-                { title: "Real-Time Peer Chat", desc: "Collaborate inside branch-specific Study Circles with live Firestore messages and typing status.", badge: "Firestore Sync" },
-                { title: "Shared Subject Notes", desc: "Share verified course PDFs and open semester notes directly inside circle discussions.", badge: "Cloud Notes" },
-                { title: "AI Study Companion", desc: "Generate live summaries, quizzes, and full mock exams from any uploaded PDF.", badge: "Live AI" }
-              ].map((circle, i) => (
-                <div key={i} className="bg-white border border-[#F1F5F9] rounded-2xl p-8 transition-all hover:shadow-xl hover:translate-y-[-4px]">
-                   <div className="flex justify-between items-center mb-8">
-                      <div className="flex items-center gap-1.5 px-2.5 py-1 bg-[#ECFDF5] text-[#059669] rounded-md text-[10px] font-bold uppercase tracking-wider">
-                         <div className="w-1.5 h-1.5 bg-[#10B981] rounded-full animate-pulse" />
-                         {circle.badge}
-                      </div>
-                   </div>
-                   
-                   <h3 className="text-[20px] font-bold text-[#1E293B] mb-4">{circle.title}</h3>
-                   <p className="text-sm text-[#64748B] leading-[1.6] mb-8">{circle.desc}</p>
-                   
-                   <Button
-                     className="w-full h-12 bg-[#F8FAFC] text-[#334155] font-bold text-sm border-none hover:bg-[#F1F5F9] transition-all"
-                     onClick={() => router.push(user ? '/dashboard/circles' : '/auth')}
-                   >
-                      Open Study Circles
-                   </Button>
+                'Browser-local PDF & handwritten OCR indexing',
+                '4-layer duplicate blocking across titles, bytes, text & page visuals',
+                'Real-time Study Circles for collaborative revision',
+              ].map((line) => (
+                <div key={line} className="flex items-center gap-2.5 text-sm text-[#141413] font-medium">
+                  <span className="w-5 h-5 rounded-full bg-[#EEF2FF] text-[#1D4ED8] flex items-center justify-center shrink-0">
+                    <Check size={12} />
+                  </span>
+                  {line}
                 </div>
               ))}
-           </div>
+            </div>
+          </div>
         </section>
 
-        {/* CTA Section */}
-        <section className="py-24 relative overflow-hidden">
-           <div className="bg-[#1E293B] rounded-[24px] md:rounded-[40px] py-12 px-6 md:py-24 md:px-12 text-center text-white relative shadow-2xl overflow-hidden">
-              {/* Decorative Glows */}
-              <div className="absolute top-[-300px] right-[-300px] w-[600px] h-[600px] bg-white/5 blur-[60px] rounded-full -z-0" />
-              <div className="absolute bottom-[-200px] left-[-200px] w-[400px] h-[400px] bg-blue-400/10 blur-[50px] rounded-full -z-0" />
-              
-              <div className="relative z-10 flex flex-col items-center gap-8">
-                 <h2 className="text-[28px] md:text-[44px] lg:text-[60px] font-extrabold leading-[1.1]">Ready to boost your grades?</h2>
-                 <p className="text-base md:text-[20px] text-[#CBD5E1] font-medium max-w-[672px] leading-[1.5]">
-                    Sign in from your laptop or phone to keep your personal library, likes, downloads, and AI study progress in sync.
-                 </p>
-                  <div className="flex flex-wrap justify-center gap-5 mt-4">
-                    <Button 
-                      className="h-16 px-10 bg-white text-[#1E293B] text-[18px] font-bold rounded-2xl hover:bg-[#F8FAFC] shadow-lg transition-all"
-                      onClick={() => router.push('/signup')}
-                    >
-                       Create Free Account
-                    </Button>
-                    <Button 
-                      variant="outline" 
-                      className="h-16 px-10 bg-transparent border-2 border-white/20 text-white text-[18px] font-bold rounded-2xl hover:bg-white/10 transition-all"
-                      onClick={() => router.push(user ? '/dashboard/library' : '/auth')}
-                    >
-                       Browse Notes Library
-                    </Button>
-                  </div>
-              </div>
-           </div>
+        {/* Bottom Architectural CTA */}
+        <section className="py-14">
+          <div className="bg-[#141413] text-white rounded-2xl p-8 sm:p-12 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+            <div className="space-y-3 max-w-xl">
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
+                Ready to move your semester notes into one workspace?
+              </h2>
+              <p className="text-sm text-[#A1A1AA] leading-relaxed">
+                Keep bookmarks, study plans, vector notes, and exam blueprints synchronized across desktop and mobile.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3 shrink-0">
+              <Button
+                className="h-11 px-6 bg-white text-[#141413] hover:bg-[#F1F1EC] text-sm font-semibold rounded-lg cursor-pointer"
+                onClick={() => router.push(user ? '/dashboard' : '/signup')}
+              >
+                {user ? 'Open Dashboard' : 'Create Free Account'}
+              </Button>
+              <Button
+                variant="outline"
+                className="h-11 px-5 bg-transparent border border-white/20 text-white hover:bg-white/10 text-sm font-semibold rounded-lg cursor-pointer"
+                onClick={() => router.push(user ? '/dashboard/circles' : '/auth')}
+              >
+                <Users size={15} className="mr-2" />
+                Study Circles
+              </Button>
+            </div>
+          </div>
         </section>
       </main>
 
       {/* Footer */}
-      <footer className="bg-white border-t border-[#E2E8F0] pt-20 pb-20 mt-12">
-        <div className="max-w-[1200px] mx-auto px-6">
-           <div className="grid grid-cols-1 lg:grid-cols-4 gap-12 mb-20">
-              <div className="flex flex-col gap-6 scale-95 origin-top-left">
-                 <div className="flex items-center gap-3">
-                    <div className="w-7 h-7 bg-[#1E293B] transform rotate-45 flex items-center justify-center">
-                       <div className="w-3.5 h-3.5 bg-white/20 rounded-full" />
-                    </div>
-                    <span className="text-[20px] font-bold text-[#1E293B]">Noteshub</span>
-                 </div>
-                 <p className="text-sm text-[#64748B] leading-[1.6] max-w-[320px]">
-                    The premium destination for students to share, find, and master their course materials with AI-powered tools.
-                 </p>
-                 <div className="flex gap-4 pt-4">
-                    <div className="w-10 h-10 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl flex items-center justify-center cursor-pointer hover:bg-white transition-all">
-                       <span className="material-symbols-outlined text-[#94A3B8]">share</span>
-                    </div>
-                    <div className="w-10 h-10 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl flex items-center justify-center cursor-pointer hover:bg-white transition-all">
-                       <span className="material-symbols-outlined text-[#94A3B8]">alternate_email</span>
-                    </div>
-                 </div>
-              </div>
-              
-              {[
-                {
-                  title: "Product",
-                  links: [
-                    { label: "Search Notes", href: user ? "/dashboard/library?tab=browse" : "/auth" },
-                    { label: "Study Circles", href: user ? "/dashboard/circles" : "/auth" },
-                    { label: "AI Studio", href: user ? "/dashboard/ai-tools" : "/auth" },
-                    { label: "Voice Assistant", href: user ? "/dashboard/voice" : "/auth" },
-                  ],
-                },
-                {
-                  title: "Workspace",
-                  links: [
-                    { label: "Dashboard", href: user ? "/dashboard" : "/auth" },
-                    { label: "My Library", href: user ? "/dashboard/library" : "/auth" },
-                    { label: "Study Planner", href: user ? "/dashboard/planner" : "/auth" },
-                  ],
-                },
-                {
-                  title: "Tools",
-                  links: [
-                    { label: "AI Assistant", href: user ? "/dashboard/ai" : "/auth" },
-                    { label: "Focus Space", href: user ? "/dashboard/focus" : "/auth" },
-                    { label: "Settings", href: user ? "/dashboard/settings" : "/auth" },
-                  ],
-                },
-              ].map((group, i) => (
-                <div key={i} className="flex flex-col gap-6">
-                   <h5 className="font-bold text-[#1E293B] text-base">{group.title}</h5>
-                   <div className="flex flex-col gap-4">
-                      {group.links.map((link) => (
-                        <button
-                          key={link.label}
-                          type="button"
-                          onClick={() => router.push(link.href)}
-                          className="text-sm font-medium text-[#64748B] hover:text-[#1E293B] transition-colors text-left cursor-pointer"
-                        >
-                          {link.label}
-                        </button>
-                      ))}
-                   </div>
+      <footer className="bg-[#FBFBF9] border-t border-[#E5E5DF] py-14 mt-6">
+        <div className="max-w-6xl mx-auto px-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-8 pb-10 border-b border-[#E5E5DF]">
+            <div className="col-span-2 lg:col-span-1 space-y-3">
+              <BrandLogo size="sm" />
+              <p className="text-xs text-[#575752] leading-relaxed max-w-xs">
+                Structured academic workspace combining cloud note moderation, OCR indexing, grounded AI study tools, and Voice ReAct workflows.
+              </p>
+            </div>
+
+            {[
+              {
+                title: 'Library',
+                links: [
+                  { label: 'For You Feed', href: user ? '/dashboard' : '/auth' },
+                  { label: 'Browse Notes', href: user ? '/dashboard/library?tab=browse' : '/auth' },
+                  { label: 'Saved Bookmarks', href: user ? '/dashboard/saved' : '/auth' },
+                ],
+              },
+              {
+                title: 'AI Tools',
+                links: [
+                  { label: 'AI Study Tutor', href: user ? '/dashboard/ai' : '/auth' },
+                  { label: 'AI Study Center', href: user ? '/dashboard/ai-tools' : '/auth' },
+                  { label: 'Voice Assistant', href: user ? '/dashboard/voice' : '/auth' },
+                ],
+              },
+              {
+                title: 'Productivity',
+                links: [
+                  { label: 'Study Planner', href: user ? '/dashboard/planner' : '/auth' },
+                  { label: 'Focus Space', href: user ? '/dashboard/focus' : '/auth' },
+                  { label: 'Study Circles', href: user ? '/dashboard/circles' : '/auth' },
+                ],
+              },
+            ].map((group) => (
+              <div key={group.title} className="space-y-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#141413]">
+                  {group.title}
+                </h3>
+                <div className="flex flex-col gap-2">
+                  {group.links.map((link) => (
+                    <button
+                      key={link.label}
+                      type="button"
+                      onClick={() => router.push(link.href)}
+                      className="text-xs text-[#575752] hover:text-[#141413] text-left cursor-pointer"
+                    >
+                      {link.label}
+                    </button>
+                  ))}
                 </div>
-              ))}
-           </div>
-           
-           <div className="pt-8 border-t border-[#F1F5F9] flex flex-col md:flex-row justify-between items-center gap-6">
-              <p className="text-[12px] font-semibold text-[#94A3B8]">© 2026 Noteshub Inc. Built for students, by students.</p>
-              <div className="flex gap-8">
-                 <a href="#" className="text-[12px] font-semibold text-[#94A3B8] hover:text-[#1E293B]">Status</a>
-                 <a href="#" className="text-[12px] font-semibold text-[#94A3B8] hover:text-[#1E293B]">Cookie Policy</a>
-                 <a href="#" className="text-[12px] font-semibold text-[#94A3B8] hover:text-[#1E293B]">Security</a>
               </div>
-           </div>
+            ))}
+          </div>
+
+          <div className="pt-6 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-[#8A8A83]">
+            <span>© 2026 Noteshub. Built for engineering students.</span>
+            <span className="inline-flex items-center gap-1.5 font-mono">
+              <BookOpen size={12} /> Firebase + Private Supabase Storage
+            </span>
+          </div>
         </div>
       </footer>
     </div>

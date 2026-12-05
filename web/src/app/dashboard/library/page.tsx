@@ -339,70 +339,73 @@ function LibraryContent() {
 
     if (diffDays >= 7) {
       return {
-        text: `🧠 Active Recall Alert! Bookmarked ${diffDays} days ago. Time to test your long-term retention!`,
+        text: `Active recall due · Bookmarked ${diffDays} days ago. Take a quick self-check quiz.`,
         color:
-          'bg-rose-50 border-rose-100 hover:bg-rose-100/30 text-rose-700 font-bold tracking-tight text-[11px] py-2 px-3 border rounded-xl flex items-center justify-between gap-2 shadow-sm animate-pulse cursor-pointer',
+          'bg-[#FFF1F2] border-[#FECDD3] text-[#BE123C] font-medium text-xs py-2 px-3 border rounded-lg flex items-center justify-between gap-2 cursor-pointer',
       };
     } else if (diffDays >= 3) {
       return {
-        text: `⏰ You bookmarked this ${diffDays} days ago. Tap to take a quick 2-minute revision quiz!`,
+        text: `Bookmarked ${diffDays} days ago · Ready for a 2-minute spaced-repetition quiz.`,
         color:
-          'bg-amber-50 border-amber-100 hover:bg-amber-100/30 text-amber-700 font-bold tracking-tight text-[11px] py-2 px-3 border rounded-xl flex items-center justify-between gap-2 shadow-sm cursor-pointer',
+          'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309] font-medium text-xs py-2 px-3 border rounded-lg flex items-center justify-between gap-2 cursor-pointer',
       };
     }
     return {
-      text: `✨ Smart recall queue scheduled. Next practice prompt activates in ${3 - diffDays > 0 ? 3 - diffDays : 1} days.`,
+      text: `Recall scheduled · Practice quiz activates in ${3 - diffDays > 0 ? 3 - diffDays : 1} day(s).`,
       color:
-        'bg-indigo-50/50 border-indigo-50 text-indigo-600 font-bold text-[10px] py-1.5 px-3 border rounded-xl w-fit',
+        'bg-[#FBFBF9] border-[#E5E5DF] text-[#575752] font-medium text-xs py-1.5 px-3 border rounded-lg w-fit',
     };
   };
 
   if (!mounted || loading || !user) {
     return (
-      <div className="min-h-screen bg-[#F9FAFB] flex items-center justify-center">
-        <Loader2 className="animate-spin text-[#1E293B]" size={40} />
+      <div className="min-h-screen bg-[#F6F6F3] flex items-center justify-center">
+        <Loader2 className="animate-spin text-[#141413]" size={32} />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
 
-      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10 max-w-5xl mx-auto h-screen overflow-y-auto">
-        <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8 lg:mb-10">
-          <div>
-            <h1 className="text-3xl font-black text-[#1E293B]">My Library</h1>
-            <p className="text-[#64748B] font-medium mt-1">
-              Manage uploaded course files, browse semester-wise subject sections, and smart bookmarks
+      <main className="flex-1 lg:ml-64 p-5 pt-20 lg:pt-8 lg:p-10 max-w-6xl mx-auto w-full space-y-6">
+        <header className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 pb-5 border-b border-[#E5E5DF]">
+          <div className="space-y-1">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+              Repository &amp; Progress
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">My Library</h1>
+            <p className="text-sm text-[#575752]">
+              Manage uploaded course files, browse semester-wise notes, and review upcoming exams.
             </p>
           </div>
           <Button
             onClick={() => setIsUploadModalOpen(true)}
-            className="bg-[#1E293B] text-white rounded-xl px-6 h-12 font-bold flex items-center gap-2 hover:bg-black shadow-lg transition-all cursor-pointer"
+            className="bg-[#141413] text-white rounded-lg px-4 h-10 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#272725] cursor-pointer"
           >
-            <Plus size={20} />
+            <Plus size={15} />
             Upload Note
           </Button>
         </header>
 
         {/* Study Progress Section */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-10">
-          <div className="lg:col-span-2 bg-white p-6 lg:p-8 rounded-3xl border border-[#F1F5F9] shadow-sm">
-            <h2 className="text-sm font-black uppercase text-slate-400 tracking-widest mb-6 flex items-center gap-2">
-              <TrendingUp size={16} className="text-blue-500" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="lg:col-span-2 bg-white p-6 rounded-xl border border-[#E5E5DF]">
+            <h2 className="text-xs font-mono uppercase tracking-wider text-[#8A8A83] mb-5 flex items-center gap-2">
+              <TrendingUp size={14} className="text-[#1D4ED8]" />
               Study Progress
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 lg:gap-8">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               {studyStats.map((stat) => (
-                <div key={stat.label}>
-                  <div className="flex justify-between mb-2">
-                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wide">{stat.label}</span>
-                    <span className="text-xs font-black text-slate-900">
+                <div key={stat.label} className="space-y-2">
+                  <div className="flex justify-between text-xs">
+                    <span className="font-medium text-[#575752]">{stat.label}</span>
+                    <span className="font-semibold text-[#141413] tabular-nums">
                       {stat.value}/{stat.total}
                     </span>
                   </div>
-                  <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div className="h-2 bg-[#F1F1EC] rounded-full overflow-hidden">
                     <motion.div
                       initial={{ width: 0 }}
                       animate={{ width: `${Math.min(100, (stat.value / Math.max(1, stat.total)) * 100)}%` }}
@@ -414,37 +417,36 @@ function LibraryContent() {
             </div>
           </div>
 
-          <div className="bg-[#1E293B] p-6 lg:p-8 rounded-3xl shadow-xl text-white relative overflow-hidden flex flex-col justify-center">
-            <div className="absolute -right-4 -top-4 w-24 h-24 bg-white/10 rounded-full blur-2xl" />
-            <h2 className="text-xs font-black uppercase text-white/55 tracking-widest mb-6 flex items-center gap-2">
-              <Calendar size={16} className="text-blue-400" />
+          <div className="bg-[#141413] p-6 rounded-xl text-white flex flex-col justify-between">
+            <h2 className="text-xs font-mono uppercase tracking-wider text-[#A1A1AA] mb-4 flex items-center gap-2">
+              <Calendar size={14} className="text-[#93C5FD]" />
               Exam Timeline
             </h2>
-            <div className="space-y-3 max-h-56 overflow-y-auto pr-1">
+            <div className="space-y-2.5 max-h-52 overflow-y-auto pr-1">
               {upcomingExams.length > 0 ? (
                 upcomingExams.map((exam) => (
                   <div
                     key={exam.id}
-                    className="flex justify-between items-center bg-white/5 p-3 rounded-xl border border-white/5"
+                    className="flex justify-between items-center bg-white/[0.06] px-3.5 py-2.5 rounded-lg border border-white/10"
                   >
-                    <div>
-                      <p className="text-[10px] font-bold text-white/50 uppercase">{exam.date}</p>
-                      <p className="font-bold text-xs">{exam.subject}</p>
+                    <div className="min-w-0 pr-3">
+                      <p className="text-[11px] font-mono text-[#A1A1AA]">{exam.date}</p>
+                      <p className="font-semibold text-xs truncate">{exam.subject}</p>
                     </div>
-                    <div className="text-right">
-                      <p className="text-base font-black leading-none">{exam.daysLeft}</p>
-                      <p className="text-[8px] font-black text-white/30 uppercase tracking-widest mt-0.5">Days</p>
+                    <div className="text-right shrink-0">
+                      <p className="text-base font-bold leading-none tabular-nums">{exam.daysLeft}</p>
+                      <p className="text-[10px] font-mono text-[#A1A1AA] mt-0.5">DAYS</p>
                     </div>
                   </div>
                 ))
               ) : (
-                <div className="bg-white/5 p-4 rounded-xl border border-white/10 flex flex-col gap-2">
-                  <p className="text-xs text-white/70 font-medium">No upcoming exams scheduled yet.</p>
+                <div className="bg-white/[0.05] p-3.5 rounded-lg border border-white/10 space-y-2">
+                  <p className="text-xs text-[#D4D4D8]">No upcoming exams scheduled.</p>
                   <button
                     onClick={() => router.push('/dashboard/planner')}
-                    className="text-xs font-bold text-blue-300 hover:text-blue-200 text-left cursor-pointer"
+                    className="text-xs font-semibold text-[#93C5FD] hover:underline text-left cursor-pointer"
                   >
-                    Schedule exam in Study Planner →
+                    Schedule in Study Planner →
                   </button>
                 </div>
               )}
@@ -452,61 +454,61 @@ function LibraryContent() {
           </div>
         </div>
 
-        {/* Tab Selection panel */}
-        <div className="flex gap-6 overflow-x-auto border-b border-slate-200 mb-6 shrink-0">
+        {/* Clean Underline Tabs */}
+        <div className="flex gap-6 overflow-x-auto border-b border-[#E5E5DF] scrollbar-none">
           <button
             onClick={() => setActiveSubTab('uploaded')}
-            className={`pb-3.5 text-xs font-black uppercase tracking-widest relative cursor-pointer transition-all whitespace-nowrap ${
-              activeSubTab === 'uploaded' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+            className={`pb-3 text-xs font-semibold relative cursor-pointer transition-colors whitespace-nowrap ${
+              activeSubTab === 'uploaded' ? 'text-[#141413]' : 'text-[#8A8A83] hover:text-[#141413]'
             }`}
           >
-            📂 Uploaded Library ({myNotes.length})
+            Uploaded Library ({myNotes.length})
             {activeSubTab === 'uploaded' && (
-              <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+              <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-[#1D4ED8]" />
             )}
           </button>
           <button
             onClick={() => setActiveSubTab('browse')}
-            className={`pb-3.5 text-xs font-black uppercase tracking-widest relative cursor-pointer transition-all whitespace-nowrap ${
-              activeSubTab === 'browse' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+            className={`pb-3 text-xs font-semibold relative cursor-pointer transition-colors whitespace-nowrap ${
+              activeSubTab === 'browse' ? 'text-[#141413]' : 'text-[#8A8A83] hover:text-[#141413]'
             }`}
           >
-            🌐 All Semester Notes ({allNotes.length})
+            All Semester Notes ({allNotes.length})
             {activeSubTab === 'browse' && (
-              <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+              <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-[#1D4ED8]" />
             )}
           </button>
           <button
             onClick={() => setActiveSubTab('saved')}
-            className={`pb-3.5 text-xs font-black uppercase tracking-widest relative cursor-pointer transition-all whitespace-nowrap ${
-              activeSubTab === 'saved' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+            className={`pb-3 text-xs font-semibold relative cursor-pointer transition-colors whitespace-nowrap ${
+              activeSubTab === 'saved' ? 'text-[#141413]' : 'text-[#8A8A83] hover:text-[#141413]'
             }`}
           >
-            🔖 Saved Bookmarks ({savedNotes.length})
+            Saved Bookmarks ({savedNotes.length})
             {activeSubTab === 'saved' && (
-              <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+              <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-[#1D4ED8]" />
             )}
           </button>
           <button
             onClick={() => setActiveSubTab('liked')}
-            className={`pb-3.5 text-xs font-black uppercase tracking-widest relative cursor-pointer transition-all whitespace-nowrap ${
-              activeSubTab === 'liked' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+            className={`pb-3 text-xs font-semibold relative cursor-pointer transition-colors whitespace-nowrap ${
+              activeSubTab === 'liked' ? 'text-[#141413]' : 'text-[#8A8A83] hover:text-[#141413]'
             }`}
           >
-            👍 Liked Notes ({likedNotesList.length})
+            Liked Notes ({likedNotesList.length})
             {activeSubTab === 'liked' && (
-              <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+              <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-[#1D4ED8]" />
             )}
           </button>
           <button
             onClick={() => setActiveSubTab('downloaded')}
-            className={`pb-3.5 text-xs font-black uppercase tracking-widest relative cursor-pointer transition-all whitespace-nowrap ${
-              activeSubTab === 'downloaded' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+            className={`pb-3 text-xs font-semibold relative cursor-pointer transition-colors whitespace-nowrap ${
+              activeSubTab === 'downloaded' ? 'text-[#141413]' : 'text-[#8A8A83] hover:text-[#141413]'
             }`}
           >
-            ⬇️ Downloaded ({downloadedNotesList.length})
+            Downloaded ({downloadedNotesList.length})
             {activeSubTab === 'downloaded' && (
-              <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+              <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-[#1D4ED8]" />
             )}
           </button>
         </div>

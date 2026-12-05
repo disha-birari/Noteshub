@@ -155,29 +155,26 @@ export default function AIToolsPage() {
   const selectedNote = notes.find(n => n.id === selectedNoteId);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
 
-      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10 max-w-6xl mx-auto">
-        {/* Header banner */}
-        <header className="mb-10 relative overflow-hidden bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-8 md:p-10 rounded-3xl text-white shadow-xl">
-          <div className="absolute top-[-200px] right-[-200px] w-96 h-96 bg-indigo-500/10 blur-[100px] rounded-full" />
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="space-y-3">
-              <span className="px-3 py-1 bg-indigo-500/20 text-indigo-300 text-xs font-black uppercase rounded-full tracking-widest flex items-center gap-1.5 w-fit">
-                <Sparkles size={12} className="animate-pulse" />
-                Next-Gen AI Tutor
-              </span>
-              <h1 className="text-3xl md:text-4xl lg:text-5xl font-black leading-tight tracking-tight">
-                AI Study Center
-              </h1>
-              <p className="text-slate-300 font-medium max-w-xl text-sm md:text-base leading-relaxed">
-                Transform standard files into custom revision materials. Generate instant bulleted summaries, interactive 3D flashcards, or mock exams based on your syllabus.
-              </p>
-            </div>
-            <div className="hidden lg:flex items-center justify-center w-24 h-24 bg-white/5 border border-white/10 rounded-2xl backdrop-blur-md">
-              <Brain size={48} className="text-indigo-400 animate-pulse" />
-            </div>
+      <main className="flex-1 lg:ml-64 p-5 pt-20 lg:pt-8 lg:p-10 max-w-6xl mx-auto w-full">
+        {/* Architectural Header */}
+        <header className="mb-8 pb-5 border-b border-[#E5E5DF] flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+              Study Intelligence Suite
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">
+              AI Study Center
+            </h1>
+            <p className="text-sm text-[#575752] max-w-2xl">
+              Generate structured summaries, interactive 3D flashcards, mock exams, and syllabus PYQ blueprints from your notes.
+            </p>
+          </div>
+          <div className="px-3 py-1.5 bg-white border border-[#E5E5DF] rounded-lg text-xs font-mono text-[#575752] inline-flex items-center gap-2 shrink-0">
+            <Brain size={14} className="text-[#1D4ED8]" />
+            {notes.length} Published Notes Linked
           </div>
         </header>
 
@@ -192,24 +189,24 @@ export default function AIToolsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           
           {/* Left panel: Source Selection */}
-          <div className="lg:col-span-1 flex flex-col gap-6">
-            <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex flex-col gap-6">
+          <div className="lg:col-span-1 flex flex-col gap-5">
+            <div className="bg-white p-6 rounded-xl border border-[#E5E5DF] flex flex-col gap-5">
               <div>
-                <h2 className="text-xl font-bold text-[#1E293B]">1. Select Source</h2>
-                <p className="text-xs text-[#64748B] font-medium mt-1">Choose an uploaded note or type a study topic</p>
+                <h2 className="text-base font-bold text-[#141413]">1. Select Source</h2>
+                <p className="text-xs text-[#575752] mt-0.5">Choose an uploaded note or enter a topic</p>
               </div>
 
               {/* Mode toggles */}
-              <div className="flex gap-2 p-1.5 bg-slate-50 rounded-2xl border border-slate-100">
+              <div className="grid grid-cols-2 gap-1 p-1 bg-[#F1F1EC] rounded-lg border border-[#E5E5DF]">
                 <button
                   onClick={() => setUseCustomText(false)}
-                  className={`flex-1 py-3 text-xs font-bold rounded-xl transition-all cursor-pointer ${!useCustomText ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                  className={`py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${!useCustomText ? 'bg-white text-[#141413] shadow-xs' : 'text-[#575752] hover:text-[#141413]'}`}
                 >
                   My Notes
                 </button>
                 <button
                   onClick={() => setUseCustomText(true)}
-                  className={`flex-1 py-3 text-xs font-bold rounded-xl transition-all cursor-pointer ${useCustomText ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                  className={`py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${useCustomText ? 'bg-white text-[#141413] shadow-xs' : 'text-[#575752] hover:text-[#141413]'}`}
                 >
                   Custom Topic
                 </button>
@@ -292,118 +289,120 @@ export default function AIToolsPage() {
           </div>
 
           {/* Right panel: Tool Options */}
-          <div className="lg:col-span-2 flex flex-col gap-6">
-            <div className="bg-white p-6 lg:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col gap-6">
+          <div className="lg:col-span-2 flex flex-col gap-5">
+            <div className="bg-white p-6 rounded-xl border border-[#E5E5DF] flex flex-col gap-5">
               <div>
-                <h2 className="text-xl font-bold text-[#1E293B]">2. Choose AI Engine</h2>
-                <p className="text-xs text-[#64748B] font-medium mt-1">Select the tool you want to generate with AI</p>
+                <h2 className="text-base font-bold text-[#141413]">2. Launch AI Workspace</h2>
+                <p className="text-xs text-[#575752] mt-0.5">Select a study mode to launch with your chosen material</p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 lg:gap-6">
-                
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Featured AI Study Workspace Card */}
-                <motion.div
-                  whileHover={{ y: -6, scale: 1.01 }}
+                <button
+                  type="button"
                   onClick={() => handleLaunchTool('workspace')}
-                  className="p-6 bg-gradient-to-br from-indigo-50/50 to-violet-50/50 border border-indigo-100 hover:border-indigo-400 rounded-3xl cursor-pointer transition-all flex flex-col gap-4 text-left group hover:shadow-xl shadow-slate-100 sm:col-span-2"
+                  className="p-5 bg-[#FBFBF9] border border-[#C7D2FE] hover:border-[#1D4ED8] rounded-xl cursor-pointer transition-colors flex flex-col gap-3 text-left group sm:col-span-2"
                 >
-                  <div className="w-12 h-12 bg-indigo-600 text-white rounded-2xl flex items-center justify-center shadow-md">
-                    <Sparkles size={22} className="animate-pulse" />
+                  <div className="flex items-center justify-between w-full">
+                    <div className="w-9 h-9 bg-[#1D4ED8] text-white rounded-lg flex items-center justify-center">
+                      <Sparkles size={17} />
+                    </div>
+                    <span className="text-[11px] font-mono text-[#1D4ED8] bg-[#EEF2FF] border border-[#C7D2FE] rounded px-2 py-0.5">
+                      RECOMMENDED
+                    </span>
                   </div>
                   <div>
-                    <span className="text-[9px] font-black text-indigo-600 bg-white border border-indigo-100 rounded-full px-2.5 py-1 uppercase tracking-widest block w-fit">
-                      ⭐️ Recommended Unified Experience
-                    </span>
-                    <h3 className="font-bold text-[#1E293B] text-base group-hover:text-indigo-600 transition-colors mt-3">AI Study Workspace</h3>
-                    <p className="text-xs text-slate-500 font-semibold leading-relaxed mt-2">
-                      Access all interactive modules in one unified hub! Generate concise Summaries, study 3D Flashcards, practice with MCQs, and chat directly with your Grounded AI Tutor.
+                    <h3 className="font-bold text-[#141413] text-base group-hover:text-[#1D4ED8] transition-colors">
+                      Unified AI Study Workspace
+                    </h3>
+                    <p className="text-xs text-[#575752] leading-relaxed mt-1">
+                      Generate summaries and cheatsheets, flip 3D flashcards, take practice quizzes, and chat with a grounded AI tutor in one split-screen studio.
                     </p>
                   </div>
-                  <div className="mt-auto pt-4 text-xs font-black text-indigo-600 flex items-center gap-1">
-                    Open Unified Workspace <ChevronRight size={14} className="group-hover:translate-x-1 transition-transform" />
+                  <div className="pt-1 text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1">
+                    Open Workspace <ChevronRight size={14} />
                   </div>
-                </motion.div>
+                </button>
 
                 {/* Summarizer Card */}
-                <motion.div
-                  whileHover={{ y: -6, scale: 1.01 }}
+                <button
+                  type="button"
                   onClick={() => handleLaunchTool('summarizer')}
-                  className="p-6 bg-[#F8FAFC] border border-slate-100 hover:border-indigo-300 rounded-3xl cursor-pointer transition-all flex flex-col gap-4 text-left group hover:shadow-xl shadow-slate-100"
+                  className="p-5 bg-white border border-[#E5E5DF] hover:border-[#1D4ED8] rounded-xl cursor-pointer transition-colors flex flex-col gap-3 text-left group"
                 >
-                  <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center group-hover:bg-indigo-600 group-hover:text-white transition-all shadow-sm">
-                    <FileEdit size={22} />
+                  <div className="w-9 h-9 bg-[#F1F1EC] text-[#141413] rounded-lg flex items-center justify-center group-hover:bg-[#EEF2FF] group-hover:text-[#1D4ED8] transition-colors">
+                    <FileEdit size={17} />
                   </div>
                   <div>
-                    <h3 className="font-bold text-[#1E293B] text-base group-hover:text-indigo-600 transition-colors">AI Summarizer</h3>
-                    <p className="text-xs text-slate-500 font-medium leading-relaxed mt-2">
-                      Get key ideas, formulas, and cheatsheets packed into bullet points.
+                    <h3 className="font-semibold text-[#141413] text-sm">AI Summarizer</h3>
+                    <p className="text-xs text-[#575752] leading-relaxed mt-1">
+                      Structured key definitions, comparison tables, formulas, and revision takeaways.
                     </p>
                   </div>
-                  <div className="mt-auto pt-4 text-xs font-black text-indigo-600 flex items-center gap-1">
-                    Summarize <ChevronRight size={14} className="group-hover:translate-x-1 transition-transform" />
+                  <div className="mt-auto pt-1 text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1">
+                    Summarize <ChevronRight size={13} />
                   </div>
-                </motion.div>
+                </button>
 
                 {/* Flashcard Card */}
-                <motion.div
-                  whileHover={{ y: -6, scale: 1.01 }}
+                <button
+                  type="button"
                   onClick={() => handleLaunchTool('flashcards')}
-                  className="p-6 bg-[#F8FAFC] border border-slate-100 hover:border-violet-300 rounded-3xl cursor-pointer transition-all flex flex-col gap-4 text-left group hover:shadow-xl shadow-slate-100"
+                  className="p-5 bg-white border border-[#E5E5DF] hover:border-[#1D4ED8] rounded-xl cursor-pointer transition-colors flex flex-col gap-3 text-left group"
                 >
-                  <div className="w-12 h-12 bg-violet-50 text-violet-600 rounded-2xl flex items-center justify-center group-hover:bg-violet-600 group-hover:text-white transition-all shadow-sm">
-                    <Grid size={22} />
+                  <div className="w-9 h-9 bg-[#F1F1EC] text-[#141413] rounded-lg flex items-center justify-center group-hover:bg-[#EEF2FF] group-hover:text-[#1D4ED8] transition-colors">
+                    <Grid size={17} />
                   </div>
                   <div>
-                    <h3 className="font-bold text-[#1E293B] text-base group-hover:text-violet-600 transition-colors">3D Flashcards</h3>
-                    <p className="text-xs text-slate-500 font-medium leading-relaxed mt-2">
-                      Test memory retention with dynamic double-sided interactive cards.
+                    <h3 className="font-semibold text-[#141413] text-sm">3D Flashcard Deck</h3>
+                    <p className="text-xs text-[#575752] leading-relaxed mt-1">
+                      Interactive active-recall cards with mastery progress tracking.
                     </p>
                   </div>
-                  <div className="mt-auto pt-4 text-xs font-black text-violet-600 flex items-center gap-1">
-                    Generate Deck <ChevronRight size={14} className="group-hover:translate-x-1 transition-transform" />
+                  <div className="mt-auto pt-1 text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1">
+                    Generate Deck <ChevronRight size={13} />
                   </div>
-                </motion.div>
+                </button>
 
                 {/* Quiz Card */}
-                <motion.div
-                  whileHover={{ y: -6, scale: 1.01 }}
+                <button
+                  type="button"
                   onClick={() => handleLaunchTool('quiz')}
-                  className="p-6 bg-[#F8FAFC] border border-slate-100 hover:border-emerald-300 rounded-3xl cursor-pointer transition-all flex flex-col gap-4 text-left group hover:shadow-xl shadow-slate-100"
+                  className="p-5 bg-white border border-[#E5E5DF] hover:border-[#15803D] rounded-xl cursor-pointer transition-colors flex flex-col gap-3 text-left group"
                 >
-                  <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-all shadow-sm">
-                    <HelpCircle size={22} />
+                  <div className="w-9 h-9 bg-[#F1F1EC] text-[#141413] rounded-lg flex items-center justify-center group-hover:bg-[#ECFDF5] group-hover:text-[#15803D] transition-colors">
+                    <HelpCircle size={17} />
                   </div>
                   <div>
-                    <h3 className="font-bold text-[#1E293B] text-base group-hover:text-emerald-600 transition-colors">Exam Practice Quiz</h3>
-                    <p className="text-xs text-slate-500 font-medium leading-relaxed mt-2">
-                      Generate multiple choice tests with grading, score cards, and rationales.
+                    <h3 className="font-semibold text-[#141413] text-sm">Exam Practice Quiz</h3>
+                    <p className="text-xs text-[#575752] leading-relaxed mt-1">
+                      Multiple-choice tests with instant scoring and answer rationales.
                     </p>
                   </div>
-                  <div className="mt-auto pt-4 text-xs font-black text-emerald-600 flex items-center gap-1">
-                    Practice Quiz <ChevronRight size={14} className="group-hover:translate-x-1 transition-transform" />
+                  <div className="mt-auto pt-1 text-xs font-semibold text-[#15803D] inline-flex items-center gap-1">
+                    Practice Quiz <ChevronRight size={13} />
                   </div>
-                </motion.div>
+                </button>
 
                 {/* Exam Blueprint & Grounded RAG Card */}
-                <motion.div
-                  whileHover={{ y: -6, scale: 1.01 }}
+                <button
+                  type="button"
                   onClick={() => handleLaunchTool('blueprint')}
-                  className="p-6 bg-[#F8FAFC] border border-slate-100 hover:border-indigo-300 rounded-3xl cursor-pointer transition-all flex flex-col gap-4 text-left group hover:shadow-xl shadow-slate-100"
+                  className="p-5 bg-white border border-[#E5E5DF] hover:border-[#1D4ED8] rounded-xl cursor-pointer transition-colors flex flex-col gap-3 text-left group"
                 >
-                  <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center group-hover:bg-indigo-600 group-hover:text-white transition-all shadow-sm">
-                    <TrendingUp size={22} />
+                  <div className="w-9 h-9 bg-[#F1F1EC] text-[#141413] rounded-lg flex items-center justify-center group-hover:bg-[#EEF2FF] group-hover:text-[#1D4ED8] transition-colors">
+                    <TrendingUp size={17} />
                   </div>
                   <div>
-                    <h3 className="font-bold text-[#1E293B] text-base group-hover:text-indigo-600 transition-colors">Exam Blueprint & RAG</h3>
-                    <p className="text-xs text-slate-500 font-medium leading-relaxed mt-2">
-                      Upload syllabus + PYQs to analyze weightage, priorities, and chat in grounded RAG.
+                    <h3 className="font-semibold text-[#141413] text-sm">Exam Blueprint &amp; PYQs</h3>
+                    <p className="text-xs text-[#575752] leading-relaxed mt-1">
+                      Map syllabus modules against past papers to estimate marks weightage.
                     </p>
                   </div>
-                  <div className="mt-auto pt-4 text-xs font-black text-indigo-600 flex items-center gap-1">
-                    Analyze & Ground <ChevronRight size={14} className="group-hover:translate-x-1 transition-transform" />
+                  <div className="mt-auto pt-1 text-xs font-semibold text-[#1D4ED8] inline-flex items-center gap-1">
+                    Analyze &amp; Ground <ChevronRight size={13} />
                   </div>
-                </motion.div>
-
+                </button>
               </div>
             </div>
           </div>

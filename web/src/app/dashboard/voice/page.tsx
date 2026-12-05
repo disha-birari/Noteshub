@@ -30,7 +30,6 @@ import {
   Mic,
   Square,
   Upload,
-  Sparkles,
   Loader2,
   CalendarPlus,
   BookOpen,
@@ -438,28 +437,35 @@ export default function VoiceAssistantPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
-      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10 max-w-5xl mx-auto space-y-6">
-        <header className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-7 rounded-3xl text-white shadow-xl">
-          <span className="px-3 py-1 bg-indigo-500/20 text-indigo-300 text-[10px] font-black uppercase rounded-full tracking-widest inline-flex items-center gap-1.5 mb-2">
-            <Sparkles size={12} /> Whisper ASR + Embeddings + ReAct Agent
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-black">Voice-Activated Study &amp; Note Assistant</h1>
-          <p className="text-slate-300 text-xs sm:text-sm mt-1">
-            Record or upload a lecture to transcribe with Whisper, vectorize notes, search missing context on the web, and auto-schedule deadlines to your calendar.
-          </p>
+      <main className="flex-1 lg:ml-64 p-5 pt-20 lg:pt-8 lg:p-10 max-w-6xl mx-auto w-full space-y-6">
+        <header className="pb-5 border-b border-[#E5E5DF] flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+              Whisper ASR · Embeddings · ReAct Agent
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">
+              Voice Lecture &amp; Note Assistant
+            </h1>
+            <p className="text-sm text-[#575752]">
+              Record or upload a lecture to transcribe with Whisper, vectorize notes, look up context, and schedule deadlines.
+            </p>
+          </div>
+          <div className="px-3 py-1.5 bg-white border border-[#E5E5DF] rounded-lg text-xs font-mono text-[#575752] shrink-0">
+            {totalVectorChunks} Vector Chunks Indexed
+          </div>
         </header>
 
         {error && (
-          <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-xs font-semibold text-rose-700 flex items-center gap-2">
-            <AlertCircle size={16} className="shrink-0" />
+          <div className="p-3.5 bg-[#FFF1F2] border border-[#FECDD3] rounded-xl text-xs font-medium text-[#BE123C] flex items-center gap-2">
+            <AlertCircle size={15} className="shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
         {/* Controls Card */}
-        <section className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-5">
+        <section className="bg-white p-6 rounded-xl border border-[#E5E5DF] space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">
@@ -589,15 +595,15 @@ export default function VoiceAssistantPage() {
               type="button"
               disabled={Boolean(processingStage) || (!audioBlob && !transcript.trim())}
               onClick={() => void handleRunPipeline()}
-              className="h-12 px-6 bg-[#1E293B] hover:bg-black text-white rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-40"
+              className="h-10 px-5 bg-[#141413] hover:bg-[#272725] text-white rounded-lg text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-40"
             >
               {processingStage ? (
                 <>
-                  <Loader2 size={15} className="animate-spin" /> {processingStage}
+                  <Loader2 size={14} className="animate-spin" /> {processingStage}
                 </>
               ) : (
                 <>
-                  <Bot size={15} /> Transcribe, Vectorize &amp; Run ReAct Agent
+                  <Bot size={14} /> Transcribe, Vectorize &amp; Run ReAct Agent
                 </>
               )}
             </Button>
@@ -606,7 +612,7 @@ export default function VoiceAssistantPage() {
 
         {/* Expandable Live ReAct Reasoning Trace */}
         {liveSteps.length > 0 && (
-          <section className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-3">
+          <section className="bg-white p-5 rounded-xl border border-[#E5E5DF] space-y-3">
             <button
               type="button"
               onClick={() => setTraceExpanded((v) => !v)}
@@ -636,8 +642,8 @@ export default function VoiceAssistantPage() {
 
         {/* Final Agent Results */}
         {agentResult && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <section className="bg-white p-6 rounded-xl border border-[#E5E5DF] space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-black text-slate-500 uppercase tracking-wider flex items-center gap-2">
                   <BookOpen size={16} className="text-indigo-600" />
@@ -696,7 +702,7 @@ export default function VoiceAssistantPage() {
               )}
             </section>
 
-            <section className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
+            <section className="bg-white p-6 rounded-xl border border-[#E5E5DF] space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-black text-slate-500 uppercase tracking-wider flex items-center gap-2">
                   <CalendarPlus size={16} className="text-emerald-600" />
@@ -833,7 +839,7 @@ export default function VoiceAssistantPage() {
         )}
 
         {/* Vector Store Sync & Semantic Search Tester */}
-        <section className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-4">
+        <section className="bg-white p-6 rounded-xl border border-[#E5E5DF] space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-black text-slate-500 uppercase tracking-wider flex items-center gap-2">
@@ -905,7 +911,7 @@ export default function VoiceAssistantPage() {
 
         {/* Saved Lecture Transcripts History */}
         {pastTranscripts.length > 0 && (
-          <section className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm space-y-3">
+          <section className="bg-white p-6 rounded-xl border border-[#E5E5DF] space-y-3">
             <h2 className="text-sm font-black text-slate-500 uppercase tracking-wider flex items-center gap-2">
               <History size={16} className="text-slate-500" />
               Recent Saved Lectures ({pastTranscripts.length})

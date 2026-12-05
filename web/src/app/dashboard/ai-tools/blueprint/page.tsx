@@ -352,14 +352,14 @@ I have fully indexed your course syllabus and previous year questions. I will an
   if (!mounted) return null;
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
 
-      <main className="flex-1 lg:ml-64 flex flex-col h-screen overflow-hidden">
+      <main className="flex-1 lg:ml-64 flex flex-col h-screen pt-14 lg:pt-0 overflow-hidden">
         
         {/* Page Top Header */}
-        <header className="p-4 lg:p-6 bg-white border-b border-[#E2E8F0] flex justify-between items-center shrink-0 shadow-sm z-10">
-          <div className="flex items-center gap-4">
+        <header className="px-6 py-4 bg-[#FBFBF9] border-b border-[#E5E5DF] flex justify-between items-center shrink-0 z-10">
+          <div className="flex items-center gap-3.5">
             <button 
               onClick={() => {
                 if (blueprint) {
@@ -368,19 +368,19 @@ I have fully indexed your course syllabus and previous year questions. I will an
                   router.push('/dashboard/ai-tools');
                 }
               }}
-              className="p-2 hover:bg-slate-50 rounded-xl transition-colors text-slate-400 hover:text-slate-900 cursor-pointer"
+              className="p-2 hover:bg-[#F1F1EC] rounded-lg transition-colors text-[#575752] hover:text-[#141413] cursor-pointer"
             >
-              <ArrowLeft size={20} />
+              <ArrowLeft size={18} />
             </button>
-            <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center">
-              <TrendingUp size={20} className="animate-pulse" />
+            <div className="w-9 h-9 bg-[#EEF2FF] text-[#1D4ED8] border border-[#C7D2FE] rounded-lg flex items-center justify-center">
+              <TrendingUp size={17} />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-[#1E293B]">
-                {blueprint ? `${blueprint.subject} Exam Blueprint` : 'Exam Blueprint & RAG Analyzer'}
+              <h1 className="text-base font-bold text-[#141413]">
+                {blueprint ? `${blueprint.subject} Exam Blueprint` : 'Exam Blueprint & PYQ Analyzer'}
               </h1>
-              <p className="text-xs text-[#64748B] font-medium">
-                {blueprint ? 'Comparative Syllabus & PYQ grounding metrics' : 'Upload syllabus and exam papers to map top yield topics'}
+              <p className="text-xs text-[#575752]">
+                {blueprint ? 'Comparative syllabus & past paper weightage metrics' : 'Compare syllabus units with previous year papers'}
               </p>
             </div>
           </div>
@@ -602,34 +602,34 @@ I have fully indexed your course syllabus and previous year questions. I will an
               <div className="h-full flex flex-col">
                 
                 {/* Secondary Tab selector bar */}
-                <div className="px-6 bg-white border-b border-[#E2E8F0] flex justify-between items-center shrink-0">
+                <div className="px-6 bg-white border-b border-[#E5E5DF] flex justify-between items-center shrink-0">
                   <div className="flex gap-6">
                     <button
                       onClick={() => setActiveTab('analysis')}
-                      className={`py-4 text-xs font-black uppercase tracking-wider relative cursor-pointer transition-colors ${
-                        activeTab === 'analysis' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+                      className={`py-3.5 text-xs font-semibold relative cursor-pointer transition-colors ${
+                        activeTab === 'analysis' ? 'text-[#141413]' : 'text-[#8A8A83] hover:text-[#141413]'
                       }`}
                     >
-                      📊 Exam Blueprint Analysis
+                      Exam Blueprint Analysis
                       {activeTab === 'analysis' && (
-                        <motion.div layoutId="tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+                        <motion.div layoutId="tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-[#1D4ED8]" />
                       )}
                     </button>
                     <button
                       onClick={() => setActiveTab('chat')}
-                      className={`py-4 text-xs font-black uppercase tracking-wider relative cursor-pointer transition-colors ${
-                        activeTab === 'chat' ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-700'
+                      className={`py-3.5 text-xs font-semibold relative cursor-pointer transition-colors ${
+                        activeTab === 'chat' ? 'text-[#141413]' : 'text-[#8A8A83] hover:text-[#141413]'
                       }`}
                     >
-                      💬 Grounded RAG Chat
+                      Grounded RAG Chat
                       {activeTab === 'chat' && (
-                        <motion.div layoutId="tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-indigo-600" />
+                        <motion.div layoutId="tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-[#1D4ED8]" />
                       )}
                     </button>
                   </div>
 
-                  <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest px-3 py-1 bg-indigo-50 rounded-full border border-indigo-100">
-                    RAGgrounded • {blueprint.subject}
+                  <span className="text-[11px] font-mono text-[#1D4ED8] px-2.5 py-0.5 bg-[#EEF2FF] rounded border border-[#C7D2FE]">
+                    RAG · {blueprint.subject}
                   </span>
                 </div>
 
@@ -669,10 +669,10 @@ I have fully indexed your course syllabus and previous year questions. I will an
                                         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
                                           Module {unit.unitNumber || '#'}
                                         </span>
-                                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
-                                          isHigh ? 'bg-red-50 text-red-600 border border-red-100 animate-pulse' :
-                                          isMed ? 'bg-amber-50 text-amber-600 border border-amber-100' :
-                                          'bg-slate-100 text-slate-500'
+                                        <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold ${
+                                          isHigh ? 'bg-[#FFF1F2] text-[#BE123C] border border-[#FECDD3]' :
+                                          isMed ? 'bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A]' :
+                                          'bg-[#F1F1EC] text-[#575752]'
                                         }`}>
                                           {unit.priority}
                                         </span>
@@ -867,24 +867,24 @@ I have fully indexed your course syllabus and previous year questions. I will an
                         </div>
 
                         {/* Quick Prompts Helper Panel */}
-                        <div className="px-4 py-2 border-t border-slate-50 bg-slate-50/50 flex gap-2 overflow-x-auto whitespace-nowrap scrollbar-none shrink-0">
+                        <div className="px-4 py-2 border-t border-[#E5E5DF] bg-[#FBFBF9] flex gap-2 overflow-x-auto whitespace-nowrap scrollbar-none shrink-0">
                           <button
                             onClick={() => triggerQuickPrompt("Give me a mock exam question on the most critical unit")}
-                            className="px-3 py-1.5 bg-white hover:bg-indigo-50 hover:text-indigo-600 text-slate-600 font-bold border border-slate-100 rounded-xl text-[10px] cursor-pointer transition-all shrink-0 shadow-sm"
+                            className="px-3 py-1.5 bg-white hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-[#575752] font-medium border border-[#E5E5DF] rounded-lg text-xs cursor-pointer transition-colors shrink-0"
                           >
-                            📝 Practice High-Yield MCQ
+                            Practice High-Yield MCQ
                           </button>
                           <button
                             onClick={() => triggerQuickPrompt("What are the most critical formulas/theorems in this syllabus?")}
-                            className="px-3 py-1.5 bg-white hover:bg-indigo-50 hover:text-indigo-600 text-slate-600 font-bold border border-slate-100 rounded-xl text-[10px] cursor-pointer transition-all shrink-0 shadow-sm"
+                            className="px-3 py-1.5 bg-white hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-[#575752] font-medium border border-[#E5E5DF] rounded-lg text-xs cursor-pointer transition-colors shrink-0"
                           >
-                            🔥 Show Critical Formulas
+                            Show Critical Formulas
                           </button>
                           <button
                             onClick={() => triggerQuickPrompt("Explain the highest-weightage topic simply")}
-                            className="px-3 py-1.5 bg-white hover:bg-indigo-50 hover:text-indigo-600 text-slate-600 font-bold border border-slate-100 rounded-xl text-[10px] cursor-pointer transition-all shrink-0 shadow-sm"
+                            className="px-3 py-1.5 bg-white hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-[#575752] font-medium border border-[#E5E5DF] rounded-lg text-xs cursor-pointer transition-colors shrink-0"
                           >
-                            💡 Explain highest-weightage concept
+                            Explain Top Topic
                           </button>
                         </div>
 

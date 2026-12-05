@@ -227,68 +227,74 @@ export default function PlannerPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
 
-      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10 max-w-6xl mx-auto flex flex-col gap-8">
+      <main className="flex-1 lg:ml-64 p-5 pt-20 lg:pt-8 lg:p-10 max-w-6xl mx-auto w-full flex flex-col gap-6">
         
-        {/* Header */}
-        <header className="flex justify-between items-start gap-4">
-          <div>
-            <h1 className="text-3xl font-black text-[#1E293B]">AI Study Planner</h1>
-            <p className="text-[#64748B] font-medium mt-1">Syllabus-aligned revision roadmap for your exams</p>
+        {/* Architectural Header */}
+        <header className="pb-5 border-b border-[#E5E5DF] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+              Exam Scheduling
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">Study Planner</h1>
+            <p className="text-sm text-[#575752]">Syllabus-aligned revision roadmaps synced with Voice Assistant deadlines.</p>
+          </div>
+          <div className="px-3 py-1.5 bg-white border border-[#E5E5DF] rounded-lg text-xs font-mono text-[#575752]">
+            {savedPlans.length} Active {savedPlans.length === 1 ? 'Roadmap' : 'Roadmaps'}
           </div>
         </header>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           
           {/* Left panel: Plan Creator & Saved list */}
-          <div className="lg:col-span-1 flex flex-col gap-6">
+          <div className="lg:col-span-1 flex flex-col gap-5">
             
             {/* Create Plan Form */}
-            <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex flex-col gap-5">
+            <div className="bg-white p-6 rounded-xl border border-[#E5E5DF] flex flex-col gap-5">
               <div>
-                <h2 className="text-lg font-bold text-[#1E293B]">Create Roadmap</h2>
-                <p className="text-xs text-slate-500 font-medium mt-1">AI generates a tailored study timeline</p>
+                <h2 className="text-base font-bold text-[#141413]">Create Roadmap</h2>
+                <p className="text-xs text-[#575752] mt-0.5">Generate a day-by-day revision schedule</p>
               </div>
 
               <form onSubmit={handleCreatePlan} className="space-y-4">
-                <div className="space-y-2">
-                  <label className="text-xs font-black text-slate-500 uppercase tracking-widest">Subject Name</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#575752] block">Subject Name</label>
                   <input
                     required
                     type="text"
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
                     placeholder="e.g. Database Management Systems"
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 transition-all font-bold text-sm"
+                    className="w-full px-3.5 h-10 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg outline-none focus:border-[#1D4ED8] focus:bg-white transition-colors font-medium text-xs text-[#141413]"
                   />
                 </div>
 
-                <div className="space-y-2">
-                  <label className="text-xs font-black text-slate-500 uppercase tracking-widest">Exam Date</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#575752] block">Exam Date</label>
                   <input
                     required
                     type="date"
                     value={examDate}
                     onChange={(e) => setExamDate(e.target.value)}
-                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 transition-all font-bold text-sm cursor-pointer"
+                    className="w-full px-3.5 h-10 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg outline-none focus:border-[#1D4ED8] focus:bg-white transition-colors font-medium text-xs text-[#141413] cursor-pointer"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={generating || !subject || !examDate}
-                  className="w-full h-12 bg-[#1E293B] hover:bg-black text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+                  className="w-full h-10 bg-[#141413] hover:bg-[#272725] text-white font-semibold rounded-lg text-xs flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   {generating ? (
                     <>
-                      <Loader2 className="animate-spin" size={16} />
+                      <Loader2 className="animate-spin" size={14} />
                       Analyzing Syllabus...
                     </>
                   ) : (
                     <>
-                      <Sparkles size={16} />
+                      <Sparkles size={14} />
                       Generate Roadmap
                     </>
                   )}
@@ -297,8 +303,8 @@ export default function PlannerPage() {
             </div>
 
             {/* Saved Roadmaps list */}
-            <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex flex-col gap-4">
-              <h2 className="text-sm font-black text-slate-400 uppercase tracking-widest">Your Study Plans</h2>
+            <div className="bg-white p-6 rounded-xl border border-[#E5E5DF] flex flex-col gap-3">
+              <h2 className="text-xs font-mono uppercase tracking-wider text-[#8A8A83]">Your Study Plans</h2>
               
               {savedPlans.length > 0 ? (
                 <div className="flex flex-col gap-2.5">

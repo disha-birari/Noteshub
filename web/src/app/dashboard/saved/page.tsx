@@ -7,7 +7,6 @@ import Sidebar from '@/components/Sidebar';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { Bookmark, ExternalLink, Trash2, Loader2, Search, X } from 'lucide-react';
-import { motion } from 'framer-motion';
 import { toggleBookmark } from '@/lib/engagement';
 import { useMounted } from '@/hooks/useMounted';
 import { matchesTokenInText } from '@/lib/noteUtils';
@@ -72,28 +71,31 @@ export default function SavedNotesPage() {
   });
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
-      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10">
-        <header className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-black text-[#1E293B]">Saved Notes</h1>
-            <p className="text-[#64748B] font-medium mt-1">Your personal collection of important resources</p>
+      <main className="flex-1 lg:ml-64 p-5 pt-20 lg:pt-8 lg:p-10 max-w-5xl mx-auto w-full space-y-6">
+        <header className="pb-5 border-b border-[#E5E5DF] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+              Bookmarks
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">Saved Notes</h1>
+            <p className="text-sm text-[#575752]">Quick access to your bookmarked study files and syllabi.</p>
           </div>
           <div className="relative w-full sm:w-72">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8A83]" size={15} />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search saved notes or subjects..."
-              className="w-full pl-10 pr-8 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+              className="w-full pl-9 pr-8 h-10 bg-white border border-[#E5E5DF] rounded-lg text-xs font-medium outline-none focus:border-[#1D4ED8]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8A8A83] hover:text-[#141413] cursor-pointer"
               >
                 <X size={14} />
               </button>
@@ -101,52 +103,52 @@ export default function SavedNotesPage() {
           </div>
         </header>
 
-        <div className="grid grid-cols-1 gap-4">
+        <div className="grid grid-cols-1 gap-3">
           {loadingData ? (
-            <div className="flex justify-center py-20 text-slate-300">
-              <Loader2 className="animate-spin" size={32} />
+            <div className="flex justify-center py-20 text-[#8A8A83]">
+              <Loader2 className="animate-spin" size={28} />
             </div>
           ) : filteredSaved.length > 0 ? (
             filteredSaved.map((note) => (
-              <motion.div
-                layout
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
+              <div
                 key={note.id}
-                className="bg-white p-4 lg:p-6 rounded-2xl border border-[#F1F5F9] shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:border-indigo-200 transition-all group"
+                className="bg-white p-4 sm:p-5 rounded-xl border border-[#E5E5DF] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:border-[#C7D2FE] transition-colors"
               >
-                <div className="flex items-center gap-5">
-                  <div className="w-14 h-14 bg-indigo-50 text-indigo-500 rounded-2xl flex items-center justify-center">
-                    <Bookmark size={28} fill="currentColor" />
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-10 h-10 bg-[#EEF2FF] text-[#1D4ED8] border border-[#C7D2FE] rounded-lg flex items-center justify-center shrink-0">
+                    <Bookmark size={18} fill="currentColor" />
                   </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-[#1E293B]">{note.title}</h3>
-                    <p className="text-xs font-bold text-[#94A3B8] uppercase">{note.subject}</p>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-[#141413] truncate">{note.title}</h3>
+                    <p className="text-xs text-[#575752]">{note.subject}</p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
-                  <button 
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                  <button
+                    type="button"
                     onClick={() => void openProtectedNote(note.id, note.url)}
-                    className="h-10 px-4 bg-[#1E293B] text-white rounded-xl text-sm font-bold flex items-center gap-2 hover:bg-black transition-all"
+                    className="h-9 px-3.5 bg-[#141413] text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#272725] transition-colors cursor-pointer"
                   >
-                    <ExternalLink size={16} /> Open Note
+                    <ExternalLink size={14} /> Open Note
                   </button>
-                  <button 
+                  <button
+                    type="button"
                     onClick={() => removeBookmark(note.id)}
-                    className="p-2.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all"
+                    aria-label="Remove bookmark"
+                    className="h-9 w-9 border border-[#E5E5DF] text-[#8A8A83] hover:text-[#BE123C] hover:bg-[#FFF1F2] rounded-lg flex items-center justify-center transition-colors cursor-pointer"
                   >
-                    <Trash2 size={20} />
+                    <Trash2 size={15} />
                   </button>
                 </div>
-              </motion.div>
+              </div>
             ))
           ) : (
-            <div className="py-20 text-center flex flex-col items-center gap-4 border-2 border-dashed border-slate-200 rounded-3xl bg-white">
-              <div className="w-16 h-16 bg-slate-50 text-slate-300 rounded-full flex items-center justify-center">
-                <Bookmark size={32} />
+            <div className="py-16 text-center flex flex-col items-center gap-3 border border-dashed border-[#D6D6CE] rounded-xl bg-white">
+              <div className="w-11 h-11 bg-[#F1F1EC] text-[#8A8A83] rounded-lg flex items-center justify-center">
+                <Bookmark size={20} />
               </div>
-              <p className="text-slate-500 font-bold">No saved notes yet.</p>
+              <p className="text-sm text-[#575752] font-medium">No saved notes yet.</p>
             </div>
           )}
         </div>

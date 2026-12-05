@@ -284,42 +284,42 @@ function CircleChatContent() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
-      <main className="flex-1 lg:ml-64 flex flex-col h-screen overflow-hidden">
+      <main className="flex-1 lg:ml-64 flex flex-col h-screen pt-14 lg:pt-0 overflow-hidden">
         
         {/* Chat Header */}
-        <header className="p-4 lg:p-6 bg-white border-b border-[#E2E8F0] flex justify-between items-center z-10 shadow-sm shrink-0">
-          <div className="flex items-center gap-3 lg:gap-4">
+        <header className="px-5 py-3.5 bg-[#FBFBF9] border-b border-[#E5E5DF] flex justify-between items-center z-10 shrink-0">
+          <div className="flex items-center gap-3">
             <button 
               onClick={() => router.push('/dashboard/circles')}
-              className="p-2 hover:bg-slate-50 rounded-xl transition-colors text-slate-400 hover:text-slate-900 cursor-pointer"
+              className="p-2 hover:bg-[#F1F1EC] rounded-lg transition-colors text-[#575752] hover:text-[#141413] cursor-pointer"
             >
-              <ArrowLeft size={20} />
+              <ArrowLeft size={18} />
             </button>
-            <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center font-black">
+            <div className="w-9 h-9 bg-[#EEF2FF] text-[#1D4ED8] border border-[#C7D2FE] rounded-lg flex items-center justify-center font-bold text-sm">
               {circle.name.charAt(0)}
             </div>
             <div>
-              <h2 className="font-bold text-[#1E293B] leading-tight">{circle.name}</h2>
-              <div className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest mt-0.5">
-                <Users size={12} /> {circle.memberCount || 1} Members Online
+              <h2 className="font-semibold text-sm text-[#141413] leading-tight">{circle.name}</h2>
+              <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#8A8A83] mt-0.5">
+                <Users size={11} /> {circle.memberCount || 1} Members Online
               </div>
             </div>
           </div>
           
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             {/* Catch Up AI summary button */}
             <button
               onClick={handleCatchUpSummary}
-              className="h-10 px-4 bg-indigo-50 hover:bg-indigo-100/80 text-indigo-600 border border-indigo-100 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+              className="h-9 px-3.5 bg-[#EEF2FF] hover:bg-[#E0E7FF] text-[#1D4ED8] border border-[#C7D2FE] rounded-lg font-semibold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               title="Get AI Chat Catch Up Summary"
             >
-              <Sparkles size={14} className="animate-pulse" />
+              <Sparkles size={13} />
               Catch Up
             </button>
-            <button className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-50 transition-all cursor-pointer">
-              <MoreVertical size={20} />
+            <button className="w-9 h-9 rounded-lg flex items-center justify-center text-[#8A8A83] hover:bg-[#F1F1EC] transition-colors cursor-pointer">
+              <MoreVertical size={17} />
             </button>
           </div>
         </header>
@@ -327,7 +327,7 @@ function CircleChatContent() {
         {/* Message Area */}
         <div 
           ref={scrollRef}
-          className="flex-1 overflow-y-auto p-4 lg:p-8 space-y-4 lg:space-y-6 bg-slate-50/50"
+          className="flex-1 overflow-y-auto p-4 lg:p-6 space-y-4 bg-[#F6F6F3]"
         >
           {messages.length >= messageLimit && (
             <div className="flex justify-center pb-4">
@@ -357,14 +357,16 @@ function CircleChatContent() {
                   key={msg.id}
                   className={`flex gap-3 ${isMe ? 'flex-row-reverse' : ''}`}
                 >
-                  <div className="w-8 h-8 rounded-lg overflow-hidden shrink-0 mt-1 shadow-sm border border-white">
-                    <img src={msg.senderPhoto || `https://api.dicebear.com/7.x/avataaars/svg?seed=${msg.senderId}`} alt="Avatar" />
+                  <div className={`w-8 h-8 rounded-lg shrink-0 mt-1 border flex items-center justify-center text-xs font-semibold ${
+                    isMe ? 'bg-[#141413] border-[#141413] text-white' : 'bg-white border-[#E5E5DF] text-[#141413]'
+                  }`}>
+                    {(msg.senderName || 'S').charAt(0).toUpperCase()}
                   </div>
-                  <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-[80%] sm:max-w-[60%]`}>
-                    {!isMe && <span className="text-[10px] font-black text-slate-400 ml-1 mb-1 uppercase tracking-wider">{msg.senderName}</span>}
+                  <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-[80%] sm:max-w-[65%]`}>
+                    {!isMe && <span className="text-[11px] font-medium text-[#575752] ml-0.5 mb-1">{msg.senderName}</span>}
                     
-                    <div className={`p-4 rounded-2xl text-sm font-semibold shadow-sm leading-relaxed ${
-                      isMe ? 'bg-indigo-600 text-white rounded-tr-none' : 'bg-white text-slate-700 rounded-tl-none border border-white'
+                    <div className={`px-4 py-3 rounded-xl text-sm leading-relaxed ${
+                      isMe ? 'bg-[#141413] text-white' : 'bg-white text-[#141413] border border-[#E5E5DF]'
                     }`}>
                       {msg.text}
 

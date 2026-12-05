@@ -110,50 +110,53 @@ export default function ActivityPage() {
   );
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
-      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10 max-w-5xl mx-auto flex flex-col gap-8">
-        <header>
-          <h1 className="text-3xl font-black text-[#1E293B]">Study Activity</h1>
-          <p className="text-[#64748B] font-medium mt-1">
-            Track your focus sessions, streaks, and curriculum milestones
+      <main className="flex-1 lg:ml-64 p-5 pt-20 lg:pt-8 lg:p-10 max-w-5xl mx-auto w-full flex flex-col gap-6">
+        <header className="pb-5 border-b border-[#E5E5DF]">
+          <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
+            Telemetry &amp; Habits
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight mt-0.5">Study Activity</h1>
+          <p className="text-sm text-[#575752] mt-0.5">
+            Track your focus sessions, streaks, and curriculum milestones.
           </p>
         </header>
 
         <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-white p-6 rounded-3xl border border-[#F1F5F9] shadow-sm flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
-              <Flame size={22} />
+          <div className="bg-white p-5 rounded-xl border border-[#E5E5DF] flex items-center gap-3.5">
+            <div className="w-10 h-10 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] flex items-center justify-center shrink-0">
+              <Flame size={18} />
             </div>
             <div>
-              <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">
+              <span className="text-[11px] font-medium text-[#8A8A83] block">
                 Current Streak
               </span>
-              <span className="text-2xl font-black text-slate-800">{streak} Days</span>
+              <span className="text-xl font-bold text-[#141413] tabular-nums">{streak} Days</span>
             </div>
           </div>
 
-          <div className="bg-white p-6 rounded-3xl border border-[#F1F5F9] shadow-sm flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-              <Timer size={22} />
+          <div className="bg-white p-5 rounded-xl border border-[#E5E5DF] flex items-center gap-3.5">
+            <div className="w-10 h-10 rounded-lg bg-[#EEF2FF] border border-[#C7D2FE] text-[#1D4ED8] flex items-center justify-center shrink-0">
+              <Timer size={18} />
             </div>
             <div>
-              <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">
+              <span className="text-[11px] font-medium text-[#8A8A83] block">
                 Focus Time Logged
               </span>
-              <span className="text-2xl font-black text-slate-800">{totalFocusMinutes} mins</span>
+              <span className="text-xl font-bold text-[#141413] tabular-nums">{totalFocusMinutes} mins</span>
             </div>
           </div>
 
-          <div className="bg-white p-6 rounded-3xl border border-[#F1F5F9] shadow-sm flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-              <Award size={22} />
+          <div className="bg-white p-5 rounded-xl border border-[#E5E5DF] flex items-center gap-3.5">
+            <div className="w-10 h-10 rounded-lg bg-[#ECFDF5] border border-[#BBF7D0] text-[#15803D] flex items-center justify-center shrink-0">
+              <Award size={18} />
             </div>
             <div>
-              <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">
+              <span className="text-[11px] font-medium text-[#8A8A83] block">
                 Modules Mastered
               </span>
-              <span className="text-2xl font-black text-slate-800">{completedModules} Units</span>
+              <span className="text-xl font-bold text-[#141413] tabular-nums">{completedModules} Units</span>
             </div>
           </div>
         </section>

@@ -396,25 +396,25 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
             className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[95%] max-w-2xl bg-white rounded-3xl shadow-2xl z-[101] overflow-hidden max-h-[90vh] flex flex-col"
           >
             {/* Modal Header & 3-Step Indicator */}
-            <div className="px-6 py-5 border-b border-slate-100 bg-slate-50/60 shrink-0">
-              <div className="flex justify-between items-center mb-4">
+            <div className="px-6 py-4 border-b border-[#E5E5DF] bg-[#FBFBF9] shrink-0">
+              <div className="flex justify-between items-center mb-3.5">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center border border-indigo-100">
-                    <Upload size={20} />
+                  <div className="w-9 h-9 bg-[#EEF2FF] text-[#1D4ED8] rounded-lg flex items-center justify-center border border-[#C7D2FE]">
+                    <Upload size={17} />
                   </div>
                   <div>
-                    <h2 className="text-lg font-black text-slate-900">Upload Study Notes</h2>
-                    <p className="text-xs text-slate-500 font-semibold">
-                      Step {step} of 3 · {step === 1 ? 'Upload' : step === 2 ? 'Details' : 'Done'}
+                    <h2 className="text-base font-bold text-[#141413]">Upload Study Notes</h2>
+                    <p className="text-xs text-[#575752]">
+                      Step {step} of 3 · {step === 1 ? 'Select Files' : step === 2 ? 'Metadata & Dedupe' : 'Submitted'}
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="w-9 h-9 rounded-full hover:bg-slate-200/70 flex items-center justify-center text-slate-400 hover:text-slate-900 transition-colors cursor-pointer"
+                  className="w-8 h-8 rounded-lg hover:bg-[#F1F1EC] flex items-center justify-center text-[#8A8A83] hover:text-[#141413] transition-colors cursor-pointer"
                 >
-                  <X size={18} />
+                  <X size={17} />
                 </button>
               </div>
 
@@ -425,22 +425,22 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
                   { num: 2, label: 'Details' },
                   { num: 3, label: 'Done' },
                 ].map((s) => (
-                  <div key={s.num} className="space-y-1.5">
+                  <div key={s.num} className="space-y-1">
                     <div
-                      className={`h-1.5 rounded-full transition-all ${
-                        step >= s.num ? 'bg-indigo-600' : 'bg-slate-200'
+                      className={`h-1 rounded-full transition-colors ${
+                        step > s.num ? 'bg-[#15803D]' : step === s.num ? 'bg-[#1D4ED8]' : 'bg-[#E5E5DF]'
                       }`}
                     />
                     <span
-                      className={`text-[10px] font-black uppercase tracking-wider block ${
+                      className={`text-[11px] font-medium block ${
                         step === s.num
-                          ? 'text-indigo-600'
+                          ? 'text-[#1D4ED8]'
                           : step > s.num
-                          ? 'text-emerald-600'
-                          : 'text-slate-400'
+                          ? 'text-[#15803D]'
+                          : 'text-[#8A8A83]'
                       }`}
                     >
-                      Step {s.num} of 3 · {s.label}
+                      0{s.num}. {s.label}
                     </span>
                   </div>
                 ))}
@@ -459,7 +459,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
               {/* STEP 1 OF 3: UPLOAD */}
               {step === 1 && (
                 <div className="space-y-5">
-                  <div className="relative border-2 border-dashed border-slate-200 hover:border-indigo-400 rounded-2xl p-8 bg-slate-50/70 transition-all flex flex-col items-center justify-center gap-3 cursor-pointer">
+                  <div className="relative border border-dashed border-[#D6D6CE] hover:border-[#1D4ED8] rounded-xl p-8 bg-[#FBFBF9] transition-colors flex flex-col items-center justify-center gap-3 cursor-pointer">
                     <input
                       type="file"
                       multiple
@@ -467,15 +467,15 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
                       onChange={(e) => void handleFilesSelected(e)}
                       className="absolute inset-0 opacity-0 cursor-pointer"
                     />
-                    <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center">
-                      <Upload size={22} />
+                    <div className="w-11 h-11 bg-[#EEF2FF] text-[#1D4ED8] border border-[#C7D2FE] rounded-lg flex items-center justify-center">
+                      <Upload size={20} />
                     </div>
                     <div className="text-center">
-                      <p className="font-bold text-slate-800 text-sm">
-                        Click or drag PDF / image notes here
+                      <p className="font-semibold text-[#141413] text-sm">
+                        Click or drag PDF or handwritten image notes here
                       </p>
-                      <p className="text-xs text-slate-400 font-medium mt-1">
-                        Supports PDF, PNG, JPG (up to 25MB per file) · Multiple files supported
+                      <p className="text-xs text-[#8A8A83] mt-1">
+                        PDF, PNG, JPG up to 25 MB per file · Batch selection supported
                       </p>
                     </div>
                   </div>
@@ -705,15 +705,15 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
                     <Button
                       type="submit"
                       disabled={submitting || items.length === 0}
-                      className="h-12 px-6 bg-[#1E293B] hover:bg-black text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-lg cursor-pointer disabled:opacity-50"
+                      className="h-10 px-5 bg-[#141413] hover:bg-[#272725] text-white rounded-lg font-semibold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       {submitting ? (
                         <>
-                          <Loader2 className="animate-spin" size={16} /> Verifying &amp; Publishing...
+                          <Loader2 className="animate-spin" size={14} /> Verifying &amp; Uploading...
                         </>
                       ) : (
                         <>
-                          <Check size={16} /> Verify &amp; Publish ({items.length})
+                          <Check size={14} /> Verify &amp; Submit ({items.length})
                         </>
                       )}
                     </Button>

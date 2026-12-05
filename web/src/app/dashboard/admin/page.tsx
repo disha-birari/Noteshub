@@ -420,27 +420,29 @@ export default function AdminUploadPage() {
   const readyCount = queue.filter((q) => q.status === 'pending' || q.status === 'error').length;
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
-      <main className="flex-1 lg:ml-64 p-4 pt-16 lg:pt-10 lg:p-10 max-w-6xl mx-auto flex flex-col gap-8">
-        <header className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 p-8 rounded-3xl text-white shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-2">
-            <span className="px-3 py-1 bg-indigo-500/20 text-indigo-300 text-[10px] font-black uppercase rounded-full tracking-widest inline-flex items-center gap-1.5">
-              <ShieldCheck size={12} /> Admin Cloud Repository
+      <main className="flex-1 lg:ml-64 p-5 pt-20 lg:pt-8 lg:p-10 max-w-6xl mx-auto w-full flex flex-col gap-6">
+        <header className="pb-5 border-b border-[#E5E5DF] flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8] inline-flex items-center gap-1.5">
+              <ShieldCheck size={13} /> Admin Moderation &amp; Repository
             </span>
-            <h1 className="text-3xl font-black">Semester-Wise Notes Uploader</h1>
-            <p className="text-slate-300 text-sm max-w-2xl">
-              Organize and publish notes strictly by Semester and Subject (for example, all Computer Graphics notes grouped in Semester {semester}). Duplicate files and duplicate titles are blocked automatically.
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">
+              Semester-Wise Uploader &amp; Queue
+            </h1>
+            <p className="text-sm text-[#575752] max-w-2xl">
+              Review private student submissions with signed URLs or batch-publish verified notes by Semester and Subject.
             </p>
           </div>
-          <div className="px-4 py-3 bg-white/10 border border-white/10 rounded-2xl text-right shrink-0">
-            <span className="text-[10px] font-black text-indigo-300 uppercase tracking-widest block">Total Cloud Notes</span>
-            <span className="text-2xl font-black">{allNotes.length}</span>
+          <div className="px-4 py-2.5 bg-white border border-[#E5E5DF] rounded-xl text-right shrink-0">
+            <span className="text-[11px] font-mono text-[#8A8A83] uppercase block">Total Cloud Notes</span>
+            <span className="text-xl font-bold text-[#141413] tabular-nums">{allNotes.length}</span>
           </div>
         </header>
 
         {/* Bulk Upload Panel */}
-        <section className="bg-white rounded-3xl border border-slate-100 shadow-sm p-6 lg:p-8 space-y-6">
+        <section className="bg-white rounded-xl border border-[#E5E5DF] p-6 space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-1.5">
               <label className="text-xs font-black text-slate-500 uppercase tracking-wider block">Target Branch</label>
@@ -669,24 +671,24 @@ export default function AdminUploadPage() {
         </section>
 
         {/* Pending & Legacy Moderation Queue */}
-        <section className="bg-white rounded-3xl border border-slate-100 shadow-sm p-6 lg:p-8 space-y-5">
+        <section className="bg-white rounded-xl border border-[#E5E5DF] p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <Clock size={18} className="text-amber-600" />
-                <h2 className="text-lg font-bold text-[#1E293B]">Moderation Queue (Private Notes)</h2>
+                <Clock size={17} className="text-[#B45309]" />
+                <h2 className="text-base font-bold text-[#141413]">Moderation Queue (Private Notes)</h2>
               </div>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[#575752]">
                 Student uploads and unapproved notes stay hidden in Firestore and private Supabase Storage until approved here.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex p-1 bg-slate-100 rounded-xl border border-slate-200">
+              <div className="flex p-1 bg-[#F1F1EC] rounded-lg border border-[#E5E5DF]">
                 <button
                   type="button"
                   onClick={() => setQueueFilter('pending')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    queueFilter === 'pending' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                    queueFilter === 'pending' ? 'bg-white text-[#141413] shadow-xs' : 'text-[#575752] hover:text-[#141413]'
                   }`}
                 >
                   Pending ({pendingModerationNotes.length})
@@ -694,8 +696,8 @@ export default function AdminUploadPage() {
                 <button
                   type="button"
                   onClick={() => setQueueFilter('rejected')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    queueFilter === 'rejected' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                    queueFilter === 'rejected' ? 'bg-white text-[#141413] shadow-xs' : 'text-[#575752] hover:text-[#141413]'
                   }`}
                 >
                   Rejected ({rejectedModerationNotes.length})

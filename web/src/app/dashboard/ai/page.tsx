@@ -46,123 +46,135 @@ export default function AIPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F6F6F3] flex">
       <Sidebar />
       
-      <main className="flex-1 lg:ml-64 flex flex-col h-screen overflow-hidden">
-        {/* Header */}
-        <header className="p-4 lg:p-6 bg-white border-b border-[#E2E8F0] flex justify-between items-center">
-          <div className="flex items-center gap-3 ml-12 lg:ml-0">
-            <div className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center">
-              <Sparkles size={20} />
+      <main className="flex-1 lg:ml-64 flex flex-col h-screen pt-14 lg:pt-0 overflow-hidden">
+        {/* Clean Minimal Header */}
+        <header className="px-6 py-4 bg-[#FBFBF9] border-b border-[#E5E5DF] flex justify-between items-center shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 bg-[#EEF2FF] text-[#1D4ED8] border border-[#C7D2FE] rounded-lg flex items-center justify-center">
+              <Sparkles size={17} />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-[#1E293B]">AI Study Assistant</h1>
-              <p className="text-xs text-[#64748B] font-medium">Structured Academic Tutor • Overview, Breakdown, Tables &amp; Exam Takeaways</p>
-
+              <h1 className="text-base font-bold text-[#141413]">AI Study Tutor</h1>
+              <p className="text-xs text-[#575752]">Structured explanations · Overview, comparison tables &amp; exam takeaways</p>
             </div>
           </div>
-          <button 
+          <button
+            type="button"
             onClick={() => setMessages([])}
-            className="p-2 text-[#94A3B8] hover:text-red-500 transition-colors"
-            title="Clear Chat"
+            className="px-3 py-1.5 rounded-lg border border-[#E5E5DF] bg-white text-xs font-medium text-[#575752] hover:text-[#BE123C] hover:border-[#FECDD3] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="Clear conversation"
           >
-            <Trash2 size={20} />
+            <Trash2 size={14} /> Clear
           </button>
         </header>
 
-        {/* Chat Container */}
-        <div 
+        {/* Centered Editorial Conversation Column */}
+        <div
           ref={scrollRef}
-          className="flex-1 overflow-y-auto p-4 lg:p-8 space-y-6"
+          className="flex-1 overflow-y-auto px-4 py-6 sm:px-8"
         >
-          {messages.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto space-y-6">
-              <div className="w-20 h-20 bg-indigo-50 text-indigo-500 rounded-3xl flex items-center justify-center animate-bounce">
-                <Bot size={40} />
+          <div className="max-w-3xl mx-auto space-y-5 h-full">
+            {messages.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center max-w-lg mx-auto space-y-6 py-12">
+                <div className="w-12 h-12 bg-white border border-[#E5E5DF] text-[#1D4ED8] rounded-xl flex items-center justify-center shadow-xs">
+                  <Bot size={22} />
+                </div>
+                <div className="space-y-2">
+                  <h2 className="text-2xl font-bold text-[#141413] tracking-tight">
+                    What are we studying today, {user?.displayName?.split(' ')[0] || 'Student'}?
+                  </h2>
+                  <p className="text-sm text-[#575752] leading-relaxed">
+                    Ask any concept, derivation, algorithm, or exam question. Responses follow a structured academic layout with tables, code, and key takeaways.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 w-full">
+                  {[
+                    "Explain Binary Search algorithm",
+                    "What is the difference between SQL and NoSQL?",
+                    "Explain Quantum Physics simply"
+                  ].map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => setInput(prompt)}
+                      className="px-4 py-3 bg-white border border-[#E5E5DF] rounded-xl text-xs font-semibold text-[#141413] hover:border-[#1D4ED8] hover:bg-[#FBFBF9] transition-colors text-left cursor-pointer flex items-center justify-between"
+                    >
+                      <span>{prompt}</span>
+                      <Send size={13} className="text-[#8A8A83]" />
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div>
-                <h2 className="text-2xl font-bold text-[#1E293B]">Hello {user?.displayName?.split(' ')[0] || 'Student'}!</h2>
-                <p className="text-[#64748B] mt-2 font-medium">
-                  I&apos;m your study-only AI tutor. Ask me anything related to your courses, notes, syllabus concepts, or exams. Unnecessary non-study questions cannot be answered.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 gap-3 w-full">
-                {[
-                  "Explain Binary Search algorithm",
-                  "What is the difference between SQL and NoSQL?",
-                  "Explain Quantum Physics simply"
-                ].map(prompt => (
-                  <button 
-                    key={prompt}
-                    onClick={() => setInput(prompt)}
-                    className="p-4 bg-white border border-[#E2E8F0] rounded-2xl text-sm font-semibold text-[#1E293B] hover:border-indigo-400 hover:shadow-md transition-all text-left"
+            ) : (
+              messages.map((msg, i) => (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  key={i}
+                  className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}
+                >
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
+                      msg.role === 'user'
+                        ? 'bg-[#141413] border-[#141413] text-white'
+                        : 'bg-white border-[#E5E5DF] text-[#1D4ED8]'
+                    }`}
                   >
-                    &quot;{prompt}&quot;
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            messages.map((msg, i) => (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                key={i}
-                className={`flex gap-4 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}
-              >
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-sm ${
-                  msg.role === 'user' ? 'bg-[#1E293B] text-white' : 'bg-white text-indigo-600 border border-indigo-100'
-                }`}>
-                  {msg.role === 'user' ? <User size={20} /> : <Bot size={20} />}
+                    {msg.role === 'user' ? <User size={15} /> : <Bot size={15} />}
+                  </div>
+                  <div
+                    className={
+                      msg.role === 'user'
+                        ? 'max-w-[82%] px-4 py-3 rounded-xl text-sm font-medium leading-relaxed bg-[#141413] text-white whitespace-pre-wrap'
+                        : 'flex-1 p-5 sm:p-6 rounded-xl bg-white text-[#141413] border border-[#E5E5DF] shadow-[0_1px_2px_rgba(20,20,19,0.03)]'
+                    }
+                  >
+                    {msg.role === 'user' ? (
+                      msg.parts
+                    ) : (
+                      <StructuredAIResponse content={msg.parts} showCopyButton />
+                    )}
+                  </div>
+                </motion.div>
+              ))
+            )}
+            {loading && (
+              <div className="flex gap-3">
+                <div className="w-8 h-8 bg-white text-[#1D4ED8] border border-[#E5E5DF] rounded-lg flex items-center justify-center shrink-0">
+                  <Bot size={15} />
                 </div>
-                <div className={`${
-                  msg.role === 'user'
-                    ? 'max-w-[85%] sm:max-w-[70%] p-4 lg:p-5 rounded-3xl text-sm font-medium leading-relaxed shadow-sm bg-indigo-600 text-white rounded-tr-none whitespace-pre-wrap'
-                    : 'max-w-[92%] sm:max-w-[82%] p-5 lg:p-6 rounded-3xl shadow-sm bg-white text-[#1E293B] rounded-tl-none border border-slate-100'
-                }`}>
-                  {msg.role === 'user' ? (
-                    msg.parts
-                  ) : (
-                    <StructuredAIResponse content={msg.parts} showCopyButton />
-                  )}
+                <div className="bg-white px-4 py-3 rounded-xl border border-[#E5E5DF] flex items-center gap-2">
+                  <Loader2 className="animate-spin text-[#1D4ED8]" size={15} />
+                  <span className="text-xs font-medium text-[#575752]">Drafting structured response...</span>
                 </div>
-              </motion.div>
-            ))
-          )}
-          {loading && (
-            <div className="flex gap-4">
-              <div className="w-10 h-10 bg-white text-indigo-600 border border-indigo-100 rounded-xl flex items-center justify-center shrink-0 shadow-sm">
-                <Bot size={20} />
               </div>
-              <div className="bg-white p-5 rounded-3xl rounded-tl-none border border-slate-100 shadow-sm flex items-center gap-2">
-                <Loader2 className="animate-spin text-indigo-500" size={16} />
-                <span className="text-sm font-bold text-indigo-500">Thinking...</span>
-              </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* Input Bar */}
-        <div className="p-4 lg:p-6 bg-white border-t border-[#E2E8F0]">
-          <form onSubmit={handleSend} className="max-w-4xl mx-auto relative">
+        <div className="p-4 sm:px-8 bg-[#FBFBF9] border-t border-[#E5E5DF] shrink-0">
+          <form onSubmit={handleSend} className="max-w-3xl mx-auto relative">
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask study-related questions only (notes, syllabus, concepts, exams)..."
-              className="w-full pl-6 pr-16 py-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-50 transition-all font-medium"
+              placeholder="Ask study-related questions (notes, syllabus, algorithms, formulas)..."
+              className="w-full h-12 pl-4 pr-14 bg-white border border-[#E5E5DF] rounded-xl outline-none focus:border-[#1D4ED8] transition-colors text-sm font-medium text-[#141413] placeholder-[#8A8A83]"
             />
-            <button 
+            <button
               type="submit"
               disabled={loading || !input.trim()}
-              className="absolute right-2 top-2 bottom-2 px-5 bg-[#1E293B] text-white rounded-xl font-bold flex items-center justify-center hover:bg-black transition-all disabled:opacity-50"
+              className="absolute right-1.5 top-1.5 bottom-1.5 px-3.5 bg-[#141413] text-white rounded-lg font-semibold flex items-center justify-center hover:bg-[#272725] transition-colors disabled:opacity-40 cursor-pointer"
             >
-              <Send size={18} />
+              <Send size={15} />
             </button>
           </form>
-          <p className="text-center text-[10px] text-[#94A3B8] font-bold mt-4 tracking-widest uppercase">
-            AI can make mistakes. Verify important academic information.
+          <p className="text-center text-[11px] text-[#8A8A83] mt-2">
+            Strict academic tutor · Always verify formulas and citations against your syllabus.
           </p>
         </div>
       </main>
