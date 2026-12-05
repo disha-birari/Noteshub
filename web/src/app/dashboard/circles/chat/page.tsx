@@ -7,6 +7,15 @@ import Sidebar from '@/components/Sidebar';
 import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { generateAI } from '@/lib/aiClient';
 import { openProtectedNote } from '@/lib/storage';
+import {
+  CirclePin,
+  CirclePinnedBar,
+  CirclePoll,
+  CirclePollCard,
+  CirclePomodoroBar,
+  CreateAnnouncementModal,
+  CreatePollModal,
+} from '@/components/CircleStudyWidgets';
 import { toast } from 'sonner';
 import { 
   Send, 
@@ -21,7 +30,10 @@ import {
   Paperclip,
   X,
   ChevronRight,
-  Check
+  Check,
+  BarChart3,
+  Megaphone,
+  Pin
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { db } from '@/lib/firebase';
@@ -32,6 +44,7 @@ import {
   collection, 
   addDoc, 
   setDoc,
+  deleteDoc,
   query, 
   where,
   orderBy, 
@@ -47,6 +60,7 @@ interface CircleDetail {
   branch?: string;
   semester?: string;
   memberCount?: number;
+  createdBy?: string;
 }
 
 interface CircleMessage {
@@ -97,6 +111,13 @@ function CircleChatContent() {
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [summaryText, setSummaryText] = useState('');
   const [isSummaryModalOpen, setIsSummaryModalOpen] = useState(false);
+
+  // Real-Time Presence, Pinned Announcements, & Topic Polls / Mini-Quizzes
+  const [onlineMembers, setOnlineMembers] = useState<Array<{ uid: string; userName: string }>>([]);
+  const [pins, setPins] = useState<CirclePin[]>([]);
+  const [polls, setPolls] = useState<CirclePoll[]>([]);
+  const [isPollModalOpen, setIsPollModalOpen] = useState(false);
+  const [isAnnouncementModalOpen, setIsAnnouncementModalOpen] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -153,9 +174,62 @@ function CircleChatContent() {
       setTypingUsers(typing);
     });
 
+    // Real-time presence heartbeat & active-member subscription
+    const presenceRef = doc(db, 'circles', id, 'presence', user.uid);
+    const displayName = user.displayName?.split(' ')[0] || 'Student';
+    const sendHeartbeat = () => {
+      setDoc(
+        presenceRef,
+        {
+          userId: user.uid,
+          userName: displayName,
+          online: true,
+          lastSeenMs: Date.now(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ).catch(() => {});
+    };
+    sendHeartbeat();
+    const heartbeatTimer = setInterval(sendHeartbeat, 25000);
+    const handleUnload = () => {
+      void deleteDoc(presenceRef).catch(() => {});
+    };
+    window.addEventListener('beforeunload', handleUnload);
+
+    const unsubscribePresence = onSnapshot(collection(db, 'circles', id, 'presence'), (snap) => {
+      const now = Date.now();
+      const activeList: Array<{ uid: string; userName: string }> = [];
+      snap.docs.forEach((d) => {
+        const data = d.data() as { online?: boolean; lastSeenMs?: number; userName?: string };
+        if (data.online !== false && now - Number(data.lastSeenMs || 0) < 75000) {
+          activeList.push({ uid: d.id, userName: data.userName || 'Student' });
+        }
+      });
+      setOnlineMembers(activeList);
+    });
+
+    // Pinned announcements & shared notes
+    const pinsQ = query(collection(db, 'circles', id, 'pins'), orderBy('createdAt', 'desc'), limit(15));
+    const unsubscribePins = onSnapshot(pinsQ, (snap) => {
+      setPins(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CirclePin, 'id'>) })));
+    });
+
+    // Topic polls & mini-quizzes
+    const pollsQ = query(collection(db, 'circles', id, 'polls'), orderBy('createdAt', 'desc'), limit(20));
+    const unsubscribePolls = onSnapshot(pollsQ, (snap) => {
+      setPolls(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CirclePoll, 'id'>) })).reverse());
+    });
+
     return () => {
+      clearInterval(heartbeatTimer);
+      window.removeEventListener('beforeunload', handleUnload);
+      void deleteDoc(presenceRef).catch(() => {});
       unsubscribe();
       unsubscribeTyping();
+      unsubscribePresence();
+      unsubscribePins();
+      unsubscribePolls();
     };
   }, [id, user, router, messageLimit]);
 
@@ -249,6 +323,68 @@ function CircleChatContent() {
     }
   };
 
+  // Pin a chat message or shared note
+  const handlePinMessage = async (msg: CircleMessage) => {
+    if (!user || !circle) return;
+    try {
+      await addDoc(collection(db, 'circles', circle.id, 'pins'), {
+        text: msg.text.slice(0, 1000),
+        pinnedBy: user.uid,
+        pinnedByName: user.displayName?.split(' ')[0] || 'Student',
+        ...(msg.noteId
+          ? {
+              noteId: msg.noteId,
+              noteTitle: msg.noteTitle || 'Shared Note',
+              noteSubject: msg.noteSubject || 'General',
+              ...(msg.noteUrl ? { noteUrl: msg.noteUrl } : {}),
+            }
+          : {}),
+        createdAt: serverTimestamp(),
+      });
+      toast.success('Pinned to circle top.');
+    } catch (err) {
+      console.error('Failed to pin message:', err);
+      toast.error('Could not pin message.');
+    }
+  };
+
+  const handleCreateAnnouncement = async (text: string) => {
+    if (!user || !circle) return;
+    await addDoc(collection(db, 'circles', circle.id, 'pins'), {
+      text: text.slice(0, 1000),
+      pinnedBy: user.uid,
+      pinnedByName: user.displayName?.split(' ')[0] || 'Student',
+      createdAt: serverTimestamp(),
+    });
+    toast.success('Announcement pinned to circle.');
+  };
+
+  const handleUnpin = async (pinId: string) => {
+    if (!circle) return;
+    try {
+      await deleteDoc(doc(db, 'circles', circle.id, 'pins', pinId));
+      toast.success('Removed pin.');
+    } catch {
+      toast.error('Only the author or circle creator can unpin this.');
+    }
+  };
+
+  const handleCreatePoll = async (payload: {
+    question: string;
+    options: string[];
+    kind: 'poll' | 'quiz';
+    correctIndex: number | null;
+  }) => {
+    if (!user || !circle) return;
+    await addDoc(collection(db, 'circles', circle.id, 'polls'), {
+      ...payload,
+      createdBy: user.uid,
+      creatorName: user.displayName?.split(' ')[0] || 'Student',
+      createdAt: serverTimestamp(),
+    });
+    toast.success(payload.kind === 'quiz' ? 'Mini-quiz posted!' : 'Poll posted!');
+  };
+
   // AI Catch Up Chat Summarizer
   const handleCatchUpSummary = async () => {
     if (messages.length === 0) {
@@ -307,9 +443,18 @@ function CircleChatContent() {
             </div>
             <div>
               <h2 className="font-semibold text-sm text-[#141413] leading-tight">{circle.name}</h2>
-              <div className="flex items-center gap-1.5 text-[11px] font-mono text-[#8A8A83] mt-0.5">
-                <Users size={11} /> {circle.memberCount || 1}{' '}
-                {(circle.memberCount || 1) === 1 ? 'Member Joined' : 'Members Joined'}
+              <div
+                className="flex items-center gap-2 text-[11px] font-mono text-[#8A8A83] mt-0.5"
+                title={onlineMembers.map((m) => m.userName).join(', ') || 'No other members online'}
+              >
+                <span className="inline-flex items-center gap-1 text-[#15803D] font-semibold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#15803D] animate-pulse" />
+                  {Math.max(1, onlineMembers.length)} Online
+                </span>
+                <span>·</span>
+                <span className="inline-flex items-center gap-1">
+                  <Users size={11} /> {circle.memberCount || 1} Joined
+                </span>
               </div>
             </div>
           </div>
@@ -335,6 +480,28 @@ function CircleChatContent() {
 
             {isMenuOpen && (
               <div className="absolute right-0 top-11 w-52 bg-white border border-[#E5E5DF] rounded-xl shadow-lg py-1.5 z-30">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    setIsAnnouncementModalOpen(true);
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#141413] hover:bg-[#F6F6F3] flex items-center gap-2 cursor-pointer"
+                >
+                  <Megaphone size={14} className="text-[#B45309]" />
+                  Pin Announcement
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    setIsPollModalOpen(true);
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-[#141413] hover:bg-[#F6F6F3] flex items-center gap-2 cursor-pointer"
+                >
+                  <BarChart3 size={14} className="text-[#1D4ED8]" />
+                  New Poll / Mini-Quiz
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -376,6 +543,26 @@ function CircleChatContent() {
           </div>
         </header>
 
+        {/* Shared Synchronized Circle Pomodoro */}
+        {user && (
+          <CirclePomodoroBar
+            circleId={circle.id}
+            userId={user.uid}
+            userName={user.displayName?.split(' ')[0] || 'Student'}
+          />
+        )}
+
+        {/* Pinned Announcements & Shared Notes */}
+        {user && (
+          <CirclePinnedBar
+            pins={pins}
+            currentUserId={user.uid}
+            circleCreatorId={circle.createdBy}
+            onUnpin={(pinId) => void handleUnpin(pinId)}
+            onOpenNewAnnouncement={() => setIsAnnouncementModalOpen(true)}
+          />
+        )}
+
         {/* Message Area */}
         <div 
           ref={scrollRef}
@@ -392,7 +579,7 @@ function CircleChatContent() {
               </button>
             </div>
           )}
-          {messages.length === 0 ? (
+          {messages.length === 0 && polls.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center opacity-40">
               <div className="w-16 h-16 bg-slate-200 rounded-3xl flex items-center justify-center mb-4">
                 <MessageSquare size={32} />
@@ -400,14 +587,43 @@ function CircleChatContent() {
               <p className="font-bold">No messages yet. Be the first to start the discussion!</p>
             </div>
           ) : (
-            messages.map((msg) => {
-              const isMe = msg.senderId === user?.uid;
-              return (
+            [
+              ...messages.map((m) => ({
+                kind: 'message' as const,
+                id: `msg_${m.id}`,
+                createdMs: m.createdAt?.seconds ? m.createdAt.seconds * 1000 : Number.MAX_SAFE_INTEGER,
+                msg: m,
+              })),
+              ...polls.map((p) => ({
+                kind: 'poll' as const,
+                id: `poll_${p.id}`,
+                createdMs: p.createdAt?.seconds ? p.createdAt.seconds * 1000 : Number.MAX_SAFE_INTEGER,
+                poll: p,
+              })),
+            ]
+              .sort((a, b) => a.createdMs - b.createdMs)
+              .map((entry) => {
+                if (entry.kind === 'poll' && user) {
+                  return (
+                    <div key={entry.id} className="flex justify-center py-1">
+                      <CirclePollCard
+                        circleId={circle.id}
+                        poll={entry.poll}
+                        currentUserId={user.uid}
+                        currentUserName={user.displayName?.split(' ')[0] || 'Student'}
+                      />
+                    </div>
+                  );
+                }
+                if (entry.kind !== 'message') return null;
+                const msg = entry.msg;
+                const isMe = msg.senderId === user?.uid;
+                return (
                 <motion.div
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  key={msg.id}
-                  className={`flex gap-3 ${isMe ? 'flex-row-reverse' : ''}`}
+                  key={entry.id}
+                  className={`flex gap-3 group ${isMe ? 'flex-row-reverse' : ''}`}
                 >
                   <div className={`w-8 h-8 rounded-lg shrink-0 mt-1 border flex items-center justify-center text-xs font-semibold ${
                     isMe ? 'bg-[#141413] border-[#141413] text-white' : 'bg-white border-[#E5E5DF] text-[#141413]'
@@ -445,13 +661,23 @@ function CircleChatContent() {
                       )}
                     </div>
                     
-                    <span className="text-[9px] font-bold text-slate-400 mt-1 mx-1">
-                      {msg.createdAt ? formatDistanceToNow(new Date(msg.createdAt.seconds * 1000)) + ' ago' : 'Sending...'}
-                    </span>
+                    <div className="flex items-center gap-2 mt-1 mx-1">
+                      <span className="text-[9px] font-bold text-slate-400">
+                        {msg.createdAt ? formatDistanceToNow(new Date(msg.createdAt.seconds * 1000)) + ' ago' : 'Sending...'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handlePinMessage(msg)}
+                        title="Pin to circle"
+                        className="opacity-0 group-hover:opacity-100 transition-opacity text-[10px] font-semibold text-[#8A8A83] hover:text-[#B45309] inline-flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <Pin size={10} /> Pin
+                      </button>
+                    </div>
                   </div>
                 </motion.div>
-              );
-            })
+                );
+              })
           )}
         </div>
 
@@ -486,6 +712,14 @@ function CircleChatContent() {
               title="Share Study Notes"
             >
               <Paperclip size={20} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsPollModalOpen(true)}
+              className="w-12 h-12 flex items-center justify-center text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-all border border-slate-100 cursor-pointer"
+              title="Post Topic Poll or Mini-Quiz"
+            >
+              <BarChart3 size={20} />
             </button>
             <div className="flex-1 relative">
               <input 
@@ -611,6 +845,18 @@ function CircleChatContent() {
           </>
         )}
       </AnimatePresence>
+
+      <CreatePollModal
+        isOpen={isPollModalOpen}
+        onClose={() => setIsPollModalOpen(false)}
+        onSubmit={handleCreatePoll}
+      />
+
+      <CreateAnnouncementModal
+        isOpen={isAnnouncementModalOpen}
+        onClose={() => setIsAnnouncementModalOpen(false)}
+        onSubmit={handleCreateAnnouncement}
+      />
     </div>
   );
 }

@@ -382,6 +382,63 @@ service cloud.firestore {
         allow read: if isAuthenticated();
         allow write: if isAuthenticated() && typingUserId == request.auth.uid;
       }
+
+      // Circle Real-Time Presence Heartbeats
+      match /presence/{presenceUserId} {
+        allow read: if isAuthenticated();
+        allow write: if isAuthenticated() && presenceUserId == request.auth.uid;
+      }
+
+      // Circle Pinned Notes & Announcements
+      match /pins/{pinId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() &&
+                        request.resource.data.pinnedBy == request.auth.uid &&
+                        request.resource.data.keys().hasOnly(['text', 'pinnedBy', 'pinnedByName', 'noteId', 'noteTitle', 'noteSubject', 'noteUrl', 'createdAt']) &&
+                        request.resource.data.text is string &&
+                        request.resource.data.text.size() > 0 &&
+                        request.resource.data.text.size() <= 1000;
+        allow delete: if isAuthenticated() && (
+          resource.data.pinnedBy == request.auth.uid ||
+          get(/databases/$(database)/documents/circles/$(circleId)).data.createdBy == request.auth.uid ||
+          isAdmin()
+        );
+      }
+
+      // Circle Topic Polls & Mini-Quizzes
+      match /polls/{pollId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() &&
+                        request.resource.data.createdBy == request.auth.uid &&
+                        request.resource.data.keys().hasOnly(['question', 'options', 'kind', 'correctIndex', 'createdBy', 'creatorName', 'createdAt']) &&
+                        request.resource.data.question is string &&
+                        request.resource.data.question.size() > 0 &&
+                        request.resource.data.question.size() <= 300 &&
+                        request.resource.data.options is list &&
+                        request.resource.data.options.size() >= 2 &&
+                        request.resource.data.options.size() <= 5 &&
+                        request.resource.data.kind in ['poll', 'quiz'];
+        allow delete: if isAuthenticated() && (
+          resource.data.createdBy == request.auth.uid ||
+          get(/databases/$(database)/documents/circles/$(circleId)).data.createdBy == request.auth.uid ||
+          isAdmin()
+        );
+
+        match /votes/{voteUserId} {
+          allow read: if isAuthenticated();
+          allow write: if isAuthenticated() &&
+                         voteUserId == request.auth.uid &&
+                         request.resource.data.userId == request.auth.uid &&
+                         request.resource.data.optionIndex is number &&
+                         request.resource.data.optionIndex >= 0 &&
+                         request.resource.data.optionIndex < 5;
+        }
+      }
+
+      // Circle Synchronized Pomodoro Study Session
+      match /session/{sessionId} {
+        allow read, write: if isAuthenticated();
+      }
     }
 
     // AI Cache Collection
