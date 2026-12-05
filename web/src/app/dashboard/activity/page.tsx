@@ -198,14 +198,18 @@ export default function ActivityPage() {
                     </div>
                     <div>
                       <p className="text-sm font-bold text-[#1E293B]">
-                        {item.mode === 'study'
+                        {item.type === 'quiz_result'
+                          ? `Completed Quiz / Exam (${item.subject || 'Course'})`
+                          : item.mode === 'study'
                           ? 'Completed Pomodoro Focus Session'
                           : item.mode === 'short'
                           ? 'Short Break Completed'
                           : 'Long Break Completed'}
                       </p>
                       <p className="text-xs text-[#64748B] font-medium">
-                        Duration: {item.durationMinutes || 25} minutes
+                        {item.type === 'quiz_result'
+                          ? `Score: ${item.percent ?? Math.round(((item.scoreOutOf5 || 0) / 5) * 100)}% (${item.scoreOutOf5 || 0}/5)`
+                          : `Duration: ${item.durationMinutes || 25} minutes`}
                       </p>
                     </div>
                   </div>
