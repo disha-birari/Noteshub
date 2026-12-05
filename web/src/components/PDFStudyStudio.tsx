@@ -401,8 +401,9 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
               </label>
               <select
                 value={selectedNoteId}
-                onChange={(e) => handleSelectLibraryNote(e.target.value)}
-                className="w-full px-3.5 py-3 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500"
+                onChange={(e) => void handleSelectLibraryNote(e.target.value)}
+                disabled={extracting}
+                className="w-full px-3.5 py-3 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:border-indigo-500 disabled:opacity-60"
               >
                 <option value="">-- Select a note from library --</option>
                 {notes.map((n) => (
@@ -411,6 +412,11 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
                   </option>
                 ))}
               </select>
+              {extracting && (
+                <p className="text-[11px] font-semibold text-indigo-600 flex items-center gap-1.5">
+                  <Loader2 size={12} className="animate-spin" /> Fetching note &amp; extracting text (OCR if scanned)...
+                </p>
+              )}
             </div>
           )}
 
@@ -482,6 +488,7 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
                     </h3>
                     <p className="text-xs text-slate-500 font-semibold">
                       Accuracy: {Math.round((quizScore / quizQuestions.length) * 100)}%
+                      {statsSynced ? ' · Saved to Dashboard Stats' : ''}
                     </p>
                     <button
                       type="button"
