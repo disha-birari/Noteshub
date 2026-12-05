@@ -20,6 +20,8 @@ import {
   formatSubjectLabel,
   getCurriculumSubjectSuggestions,
   GroupableNote,
+  isImageFile,
+  isPdfFile,
   MAX_NOTE_SIZE_BYTES,
   normalizeSubjectKey,
   validateNoteUploadInput,
@@ -275,9 +277,9 @@ export default function AdminUploadPage() {
         let extractedDescription = '';
         if (autoExtractText) {
           try {
-            if (item.file.type === 'application/pdf') {
+            if (isPdfFile(item.file)) {
               extractedDescription = (await extractTextFromPDF(item.file)).slice(0, 50000);
-            } else if (item.file.type.startsWith('image/')) {
+            } else if (isImageFile(item.file)) {
               extractedDescription = (await extractTextFromImage(item.file)).slice(0, 50000);
             }
           } catch (ocrErr) {
@@ -294,6 +296,7 @@ export default function AdminUploadPage() {
           university: resolvedUniversity,
           category: item.category,
           description: extractedDescription || undefined,
+          contentHash: item.contentHash,
           userId: user.uid,
           status: 'published',
         });

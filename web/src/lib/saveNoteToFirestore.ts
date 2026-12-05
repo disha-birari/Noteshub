@@ -1,5 +1,5 @@
 import { db } from '@/lib/firebase';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { normalizeSubjectKey, normalizeText } from './noteUtils';
 
 export interface NoteExtraMetadata {
@@ -21,8 +21,8 @@ export interface NoteExtraMetadata {
 }
 
 /**
- * Saves a note's metadata to Firestore with explicit moderation status.
- * Public URLs are intentionally omitted for private bucket storage (signed URLs are generated on demand).
+ * Saves note metadata to `notes/{noteId}` and stores large extracted text separately in
+ * `noteContents/{noteId}` so list views stay lightweight.
  */
 export const saveNoteToFirestore = async (
   title: string,
@@ -34,9 +34,10 @@ export const saveNoteToFirestore = async (
   try {
     const cleanTitle = normalizeText(title);
     const cleanSubject = normalizeText(subject) || 'General';
+    const { description: extractedText, ...restMetadata } = extraMetadata;
 
     const sanitizedExtra = Object.fromEntries(
-      Object.entries(extraMetadata).filter(([, value]) => value !== undefined && value !== '')
+      Object.entries(restMetadata).filter(([, value]) => value !== undefined && value !== '')
     );
 
     const noteData: Record<string, unknown> = {
@@ -57,8 +58,23 @@ export const saveNoteToFirestore = async (
       qualityScore: 5.0,
     };
 
-    const docRef = await addDoc(collection(db, 'notes'), noteData);
-    return docRef.id;
+    const noteRef = doc(collection(db, 'notes'));
+    const batch = writeBatch(db);
+    batch.set(noteRef, noteData);
+
+    const cleanExtracted = extractedText?.trim();
+    if (cleanExtracted) {
+      batch.set(doc(db, 'noteContents', noteRef.id), {
+        noteId: noteRef.id,
+        text: cleanExtracted.slice(0, 100000),
+        ...(extraMetadata.textHash ? { textHash: extraMetadata.textHash } : {}),
+        uploadedBy: userId,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+    return noteRef.id;
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     console.error('Error saving note to Firestore:', message);

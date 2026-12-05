@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { generateAI } from '@/lib/aiClient';
+import { getNoteExtractedText, isImageFile, isPdfFile } from '@/lib/noteUtils';
 import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { extractTextFromPDF } from '@/lib/pdfParser';
 import { extractTextFromImage } from '@/lib/tesseractParser';
@@ -104,9 +105,9 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
 
     try {
       let text = '';
-      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+      if (isPdfFile(file)) {
         text = await extractTextFromPDF(file);
-      } else if (file.type.startsWith('image/')) {
+      } else if (isImageFile(file)) {
         text = await extractTextFromImage(file);
       } else {
         throw new Error('Please upload a PDF or image file (.pdf, .png, .jpg).');
@@ -123,18 +124,24 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
     }
   };
 
-  const handleSelectLibraryNote = (noteId: string) => {
+  const handleSelectLibraryNote = async (noteId: string) => {
     setSelectedNoteId(noteId);
     const note = notes.find((n) => n.id === noteId);
-    if (note) {
+    if (!note) return;
+
+    setExtracting(true);
+    try {
+      const fullText = await getNoteExtractedText(note.id, note.description);
       const content = [
         `Title: ${note.title || ''}`,
         `Subject: ${note.subject || ''}`,
-        note.description || '',
+        fullText,
       ]
         .filter(Boolean)
         .join('\n');
       setExtractedText(content);
+    } finally {
+      setExtracting(false);
     }
   };
 

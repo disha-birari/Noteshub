@@ -315,10 +315,26 @@ export function computeDHashFromCanvas(canvas: HTMLCanvasElement): string | unde
 }
 
 /**
+ * Detects PDF files reliably even when OS/browser omits MIME type (e.g. empty file.type on Windows).
+ */
+export function isPdfFile(file: File): boolean {
+  return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+}
+
+/**
+ * Detects supported image files cleanly by MIME type or extension.
+ */
+export function isImageFile(file: File): boolean {
+  if (file.type.startsWith('image/')) return true;
+  const lower = file.name.toLowerCase();
+  return lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg');
+}
+
+/**
  * Computes a 64-bit visual difference hash for an image file (for scanned/handwritten image deduplication).
  */
 export async function computeImageVisualHash(file: File): Promise<string | undefined> {
-  if (typeof window === 'undefined' || !file.type.startsWith('image/')) return undefined;
+  if (typeof window === 'undefined' || !isImageFile(file)) return undefined;
   try {
     const objectUrl = URL.createObjectURL(file);
     try {
@@ -360,8 +376,33 @@ export function areVisualHashesSimilar(hashA?: string, hashB?: string): boolean 
 }
 
 /**
- * Checks Cloud Firestore for duplicate notes by raw file hash, PDF/OCR text content hash & similarity,
- * scanned/handwritten visual hash, or duplicate title/file in overlapping semester & branch.
+ * Fetches full extracted note text from `noteContents/{noteId}`, falling back to legacy `description`.
+ */
+export async function getNoteExtractedText(
+  noteId: string,
+  fallbackDescription?: string
+): Promise<string> {
+  const { db } = await import('./firebase');
+  const { doc, getDoc } = await import('firebase/firestore');
+
+  try {
+    const contentSnap = await getDoc(doc(db, 'noteContents', noteId));
+    if (contentSnap.exists()) {
+      const text = (contentSnap.data() as { text?: string }).text;
+      if (typeof text === 'string' && text.trim()) {
+        return text;
+      }
+    }
+  } catch {
+    // Fall back to legacy note.description if noteContents is absent or unreadable
+  }
+
+  return fallbackDescription || '';
+}
+
+/**
+ * Checks Cloud Firestore for duplicate notes using indexed hash queries (`contentHash`, `textHash`,
+ * `visualHash`) plus a narrow `(semester, subjectKey)` scoped metadata/text/visual similarity check.
  */
 export async function checkDuplicateNote(params: {
   branch: string;
@@ -378,50 +419,93 @@ export async function checkDuplicateNote(params: {
   fileSize?: number;
 }): Promise<{ isDuplicate: boolean; reason?: string }> {
   const { db } = await import('./firebase');
-  const { collection, getDocs, query, where } = await import('firebase/firestore');
+  const { collection, doc, getDoc, getDocs, limit, query, where } = await import('firebase/firestore');
+  type QueryConstraint = ReturnType<typeof where> | ReturnType<typeof limit>;
 
   const normBranch = params.branch.toLowerCase();
   const normSem = params.semester.toString();
   const normSubjectKey = normalizeSubjectKey(params.subject);
   const targetDupKey = buildNoteDuplicateKey(normBranch, normSem, params.subject, params.title);
 
-  // Respect Firestore moderation read rules:
-  // - Admins can inspect all notes (pending + published + rejected)
-  // - Students check published notes + their own uploaded pending/rejected notes
-  const existingDocsMap = new Map<string, GroupableNote>();
-  if (params.isAdmin) {
-    const snapshot = await getDocs(collection(db, 'notes'));
-    snapshot.docs.forEach((d) => existingDocsMap.set(d.id, d.data() as GroupableNote));
-  } else {
-    const pubQuery = query(collection(db, 'notes'), where('status', '==', 'published'));
-    const queries = [getDocs(pubQuery)];
+  const runScopedQueries = async (constraints: QueryConstraint[]) => {
+    const notesCol = collection(db, 'notes');
+    if (params.isAdmin) {
+      const snap = await getDocs(query(notesCol, ...constraints));
+      return snap.docs;
+    }
+    const queries = [getDocs(query(notesCol, where('status', '==', 'published'), ...constraints))];
     if (params.userId) {
-      queries.push(getDocs(query(collection(db, 'notes'), where('uploadedBy', '==', params.userId))));
+      queries.push(getDocs(query(notesCol, where('uploadedBy', '==', params.userId), ...constraints)));
     }
     const snapshots = await Promise.all(queries);
-    snapshots.forEach((snap) => {
-      snap.docs.forEach((d) => existingDocsMap.set(d.id, d.data() as GroupableNote));
-    });
+    const deduped = new Map<string, (typeof snapshots)[0]['docs'][0]>();
+    snapshots.forEach((snap) => snap.docs.forEach((d) => deduped.set(d.id, d)));
+    return Array.from(deduped.values());
+  };
+
+  const formatLabel = (existing: GroupableNote) =>
+    `"${existing.title || 'Untitled'}" (Sem ${existing.semester?.toString() || '1'} · ${existing.subject || 'General'})`;
+
+  // 1. Indexed exact hash queries (run in parallel, fetching at most 1 match per hash)
+  const hashChecks: Promise<{ isDuplicate: boolean; reason?: string } | null>[] = [];
+
+  if (params.contentHash) {
+    hashChecks.push(
+      runScopedQueries([where('contentHash', '==', params.contentHash), limit(1)]).then((docs) => {
+        if (docs.length === 0) return null;
+        const existing = docs[0].data() as GroupableNote;
+        return {
+          isDuplicate: true,
+          reason: `Duplicate file detected: ${formatLabel(existing)} already uses this exact file.`,
+        };
+      })
+    );
   }
 
-  for (const existing of existingDocsMap.values()) {
-    const existingSem = existing.semester?.toString() || '1';
+  if (params.textHash) {
+    hashChecks.push(
+      runScopedQueries([where('textHash', '==', params.textHash), limit(1)]).then((docs) => {
+        if (docs.length === 0) return null;
+        const existing = docs[0].data() as GroupableNote;
+        return {
+          isDuplicate: true,
+          reason: `Duplicate PDF content detected: ${formatLabel(existing)} already contains this exact document text.`,
+        };
+      })
+    );
+  }
+
+  if (params.visualHash) {
+    hashChecks.push(
+      runScopedQueries([where('visualHash', '==', params.visualHash), limit(1)]).then((docs) => {
+        if (docs.length === 0) return null;
+        const existing = docs[0].data() as GroupableNote;
+        return {
+          isDuplicate: true,
+          reason: `Duplicate handwritten/scanned page detected: ${formatLabel(existing)} already matches this visual page content.`,
+        };
+      })
+    );
+  }
+
+  const hashMatches = await Promise.all(hashChecks);
+  const firstHashHit = hashMatches.find((res) => res?.isDuplicate);
+  if (firstHashHit) {
+    return firstHashHit;
+  }
+
+  // 2. Scoped query restricted to matching semester + normalized subjectKey (never scans whole collection)
+  const scopedDocs = await runScopedQueries([
+    where('semester', '==', normSem),
+    where('subjectKey', '==', normSubjectKey),
+  ]);
+
+  const textCompareCandidates: Array<{ id: string; existing: GroupableNote }> = [];
+
+  for (const docSnap of scopedDocs) {
+    const existing = docSnap.data() as GroupableNote;
     const existingBranch = (existing.branch || 'general').toLowerCase();
-    const label = `"${existing.title || 'Untitled'}" (Sem ${existingSem} · ${existing.subject || 'General'})`;
-
-    if (params.contentHash && existing.contentHash && existing.contentHash === params.contentHash) {
-      return {
-        isDuplicate: true,
-        reason: `Duplicate file detected: ${label} already uses this exact file.`,
-      };
-    }
-
-    if (params.textHash && existing.textHash && existing.textHash === params.textHash) {
-      return {
-        isDuplicate: true,
-        reason: `Duplicate PDF content detected: ${label} already contains this exact document text.`,
-      };
-    }
+    const label = formatLabel(existing);
 
     if (params.visualHash && existing.visualHash && areVisualHashesSimilar(params.visualHash, existing.visualHash)) {
       return {
@@ -430,21 +514,9 @@ export async function checkDuplicateNote(params: {
       };
     }
 
-    if (params.extractedText && existing.description) {
-      const similarity = computeTextSimilarity(params.extractedText, existing.description);
-      if (similarity >= 0.8) {
-        return {
-          isDuplicate: true,
-          reason: `Duplicate PDF content detected (${Math.round(similarity * 100)}% text overlap with ${label}).`,
-        };
-      }
-    }
-
     const branchOverlaps =
       existingBranch === normBranch || existingBranch === 'all' || normBranch === 'all';
-    if (existingSem !== normSem || !branchOverlaps) continue;
-
-    const existingSubjectKey = normalizeSubjectKey(existing.subject || existing.subjectKey || '');
+    if (!branchOverlaps) continue;
 
     const existingDupKey = buildNoteDuplicateKey(
       existingBranch,
@@ -460,7 +532,6 @@ export async function checkDuplicateNote(params: {
     }
 
     if (
-      existingSubjectKey === normSubjectKey &&
       params.fileName &&
       params.fileSize &&
       existing.fileName === params.fileName &&
@@ -470,6 +541,38 @@ export async function checkDuplicateNote(params: {
         isDuplicate: true,
         reason: `Duplicate file "${params.fileName}" already exists under ${existing.subject || params.subject} in Semester ${normSem}.`,
       };
+    }
+
+    if (params.extractedText) {
+      textCompareCandidates.push({ id: docSnap.id, existing });
+    }
+  }
+
+  // 3. Fuzzy text similarity check only against up to 10 same-semester/same-subject candidates
+  if (params.extractedText && textCompareCandidates.length > 0) {
+    const limitedCandidates = textCompareCandidates.slice(0, 10);
+    const texts = await Promise.all(
+      limitedCandidates.map(async ({ id, existing }) => {
+        if (existing.description) return existing.description;
+        try {
+          const snap = await getDoc(doc(db, 'noteContents', id));
+          return snap.exists() ? ((snap.data() as { text?: string }).text || '') : '';
+        } catch {
+          return '';
+        }
+      })
+    );
+
+    for (let i = 0; i < limitedCandidates.length; i++) {
+      const existingText = texts[i];
+      if (!existingText) continue;
+      const similarity = computeTextSimilarity(params.extractedText, existingText);
+      if (similarity >= 0.8) {
+        return {
+          isDuplicate: true,
+          reason: `Duplicate PDF content detected (${Math.round(similarity * 100)}% text overlap with ${formatLabel(limitedCandidates[i].existing)}).`,
+        };
+      }
     }
   }
 

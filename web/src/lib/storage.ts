@@ -1,12 +1,15 @@
 import { supabase } from './supabase';
 import { auth, db } from './firebase';
-import { deleteDoc, doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, writeBatch } from 'firebase/firestore';
 import { saveNoteToFirestore } from './saveNoteToFirestore';
+import { cleanupDeletedNoteReferences } from './engagement';
 import {
   checkDuplicateNote,
   computeFileHash,
   computeImageVisualHash,
   computeTextHash,
+  isImageFile,
+  isPdfFile,
   normalizeSubjectKey,
   validateNoteUploadInput,
 } from './noteUtils';
@@ -113,7 +116,10 @@ export async function openProtectedNote(noteId?: string, fallbackUrl?: string): 
     }
   } catch (err: unknown) {
     previewWin?.close();
-    const msg = err instanceof Error ? err.message : 'Unable to open protected note.';
+    const rawMsg = err instanceof Error ? err.message : 'Unable to open protected note.';
+    const msg = rawMsg.includes('NOT_FOUND')
+      ? 'This note has been deleted or is no longer available.'
+      : rawMsg;
     if (typeof window !== 'undefined') {
       alert(msg);
     }
@@ -137,8 +143,10 @@ export const uploadFile = async (
     userId: string;
     subject?: string;
     description?: string;
+    contentHash?: string;
     textHash?: string;
     visualHash?: string;
+    skipDuplicateCheck?: boolean;
     status?: 'pending' | 'published';
   },
   bucket: string = 'notes'
@@ -159,7 +167,7 @@ export const uploadFile = async (
 
     // 2. Extract PDF text (when not already extracted) & compute file, text, and visual hashes
     let resolvedDescription = metadata.description;
-    const isPdf = validated.mimeType === 'application/pdf' || validated.fileExt === 'pdf';
+    const isPdf = isPdfFile(file);
     if (!resolvedDescription && isPdf) {
       try {
         resolvedDescription = (await extractTextFromPDF(file)).slice(0, 50000);
@@ -168,37 +176,39 @@ export const uploadFile = async (
       }
     }
 
-    const contentHash = await computeFileHash(file);
+    const contentHash = metadata.contentHash || (await computeFileHash(file));
     const textHash = metadata.textHash ?? (await computeTextHash(resolvedDescription));
     let visualHash = metadata.visualHash;
     if (!visualHash) {
       if (isPdf && !textHash) {
         visualHash = await computePDFVisualHash(file);
-      } else if (validated.mimeType.startsWith('image/')) {
+      } else if (isImageFile(file)) {
         visualHash = await computeImageVisualHash(file);
       }
     }
 
     const isAdmin = await checkIsAdminRole();
 
-    // 3. Check Firestore for duplicate file, duplicate PDF/text content, duplicate scan/handwritten page, or duplicate title
-    const dupCheck = await checkDuplicateNote({
-      branch: validated.branch,
-      semester: validated.semester,
-      subject: validated.subject,
-      title: validated.title,
-      userId: metadata.userId,
-      isAdmin,
-      contentHash,
-      textHash,
-      visualHash,
-      extractedText: resolvedDescription,
-      fileName: file.name,
-      fileSize: file.size,
-    });
+    // 3. Check Firestore for duplicates unless the caller already verified in Phase 1
+    if (!metadata.skipDuplicateCheck) {
+      const dupCheck = await checkDuplicateNote({
+        branch: validated.branch,
+        semester: validated.semester,
+        subject: validated.subject,
+        title: validated.title,
+        userId: metadata.userId,
+        isAdmin,
+        contentHash,
+        textHash,
+        visualHash,
+        extractedText: resolvedDescription,
+        fileName: file.name,
+        fileSize: file.size,
+      });
 
-    if (dupCheck.isDuplicate) {
-      throw new Error(dupCheck.reason || 'This note or duplicate PDF content already exists.');
+      if (dupCheck.isDuplicate) {
+        throw new Error(dupCheck.reason || 'This note or duplicate PDF content already exists.');
+      }
     }
 
     // 4. Request a short-lived single-use signed upload URL from Firebase-verified Edge Function
@@ -275,7 +285,8 @@ export const uploadFile = async (
 };
 
 /**
- * Deletes a note from private Supabase Storage (verified against Firestore ownership/admin) and Firestore.
+ * Deletes a note from private Supabase Storage, removes `notes/{noteId}` and `noteContents/{noteId}`,
+ * and cleans up user bookmark/like/download snapshots referencing the note.
  */
 export const deleteNoteCompletely = async (noteId: string, filePath?: string) => {
   if (filePath || noteId) {
@@ -285,5 +296,12 @@ export const deleteNoteCompletely = async (noteId: string, filePath?: string) =>
       filePath,
     }).catch((err) => console.warn('Failed to remove backing file from private storage:', err));
   }
-  await deleteDoc(doc(db, 'notes', noteId));
+
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'notes', noteId));
+  batch.delete(doc(db, 'noteContents', noteId));
+  await batch.commit();
+
+  const isAdmin = await checkIsAdminRole();
+  await cleanupDeletedNoteReferences(noteId, auth.currentUser?.uid, isAdmin);
 };

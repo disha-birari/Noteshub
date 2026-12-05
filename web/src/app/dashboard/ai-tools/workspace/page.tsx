@@ -9,6 +9,7 @@ import { db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { updateUnitProgress, resolveUserProfile } from '@/lib/curriculumData';
 import { generateAI } from '@/lib/aiClient';
+import { getNoteExtractedText } from '@/lib/noteUtils';
 import { useMounted } from '@/hooks/useMounted';
 import { 
   FileText, 
@@ -113,13 +114,14 @@ function WorkspaceContent() {
           if (docSnap.exists()) {
             const data = docSnap.data();
             setNoteInfo(data);
-            
+            const fullText = await getNoteExtractedText(noteId, data.description);
+
             const initialText = `Subject: ${data.subject || ''}
 Title: ${data.title || ''}
 Branch: ${data.branch || ''}
 Semester: ${data.semester || ''}
-Description: ${data.description || 'Syllabus and study notes on ' + data.title + '.'}`;
-            
+Description: ${fullText || 'Syllabus and study notes on ' + data.title + '.'}`;
+
             setRawText(initialText);
           }
         } catch (error) {

@@ -7,7 +7,7 @@ import Sidebar from '@/components/Sidebar';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { Bookmark, ExternalLink, Trash2, Loader2, Search, X } from 'lucide-react';
-import { toggleBookmark } from '@/lib/engagement';
+import { pruneMissingNoteReferences, toggleBookmark } from '@/lib/engagement';
 import { useMounted } from '@/hooks/useMounted';
 import { matchesTokenInText } from '@/lib/noteUtils';
 import { openProtectedNote } from '@/lib/storage';
@@ -35,17 +35,35 @@ export default function SavedNotesPage() {
 
   useEffect(() => {
     if (!user || !mounted) return;
+    let active = true;
 
     const unsubscribe = onSnapshot(
       collection(db, 'users', user.uid, 'bookmarks'),
       (snapshot) => {
-        const notes = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<SavedNoteItem, 'id'>) }));
+        const notes = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data() as Omit<SavedNoteItem, 'id'>),
+        }));
         setSavedNotes(notes);
         setLoadingData(false);
+
+        if (notes.length > 0) {
+          void pruneMissingNoteReferences(
+            user.uid,
+            notes.map((n) => n.id)
+          ).then((missingIds) => {
+            if (active && missingIds.size > 0) {
+              setSavedNotes((prev) => prev.filter((n) => !missingIds.has(n.id)));
+            }
+          });
+        }
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [user, mounted]);
 
   const removeBookmark = async (noteId: string) => {

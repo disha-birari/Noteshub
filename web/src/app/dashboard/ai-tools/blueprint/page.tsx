@@ -17,6 +17,7 @@ import {
 } from 'firebase/firestore';
 import { updateUnitProgress, resolveUserProfile } from '@/lib/curriculumData';
 import { generateAI } from '@/lib/aiClient';
+import { getNoteExtractedText } from '@/lib/noteUtils';
 import { useMounted } from '@/hooks/useMounted';
 import { 
   TrendingUp, 
@@ -140,8 +141,10 @@ function BlueprintContent() {
         const matchingNote = allNotes.find(n => n.id === noteId);
         if (matchingNote) {
           setSubjectName(prev => prev || matchingNote.subject || matchingNote.title);
-          setSyllabusText(prev => prev || `Course Notes/Syllabus for ${matchingNote.title}:\n${matchingNote.description || ''}`);
           setSelectedSyllabusNoteId(noteId);
+          void getNoteExtractedText(matchingNote.id, matchingNote.description).then((content) => {
+            setSyllabusText(prev => prev || `Course Notes/Syllabus for ${matchingNote.title}:\n${content}`);
+          });
         }
       }
     }, (error) => {
@@ -190,7 +193,9 @@ function BlueprintContent() {
     const selected = notes.find(n => n.id === val);
     if (selected) {
       if (!subjectName) setSubjectName(selected.subject || selected.title);
-      setSyllabusText(`Syllabus/Content of ${selected.title}:\n${selected.description || ''}`);
+      void getNoteExtractedText(selected.id, selected.description).then((content) => {
+        setSyllabusText(`Syllabus/Content of ${selected.title}:\n${content}`);
+      });
     }
   };
 
@@ -204,7 +209,9 @@ function BlueprintContent() {
     }
     const selected = notes.find(n => n.id === val);
     if (selected) {
-      setPyqText(`Previous Year Questions of ${selected.title}:\n${selected.description || ''}`);
+      void getNoteExtractedText(selected.id, selected.description).then((content) => {
+        setPyqText(`Previous Year Questions of ${selected.title}:\n${content}`);
+      });
     }
   };
 

@@ -1,5 +1,6 @@
 import { db } from './firebase';
 import { callAIGateway } from './aiGatewayClient';
+import { getNoteExtractedText } from './noteUtils';
 import {
   collection,
   doc,
@@ -281,29 +282,35 @@ export async function syncLibraryNotesToVectors(userId: string): Promise<{
     getDocs(query(collection(db, 'notes'), where('status', '==', 'published'))),
   ]);
 
-  const seenNotes = new Map<string, { title: string; subject: string; description: string }>();
+  const candidates = new Map<string, { title: string; subject: string; description?: string }>();
   [...ownSnap.docs, ...pubSnap.docs].forEach((d) => {
-    if (seenNotes.has(d.id) || indexedNoteIds.has(d.id)) return;
+    if (candidates.has(d.id) || indexedNoteIds.has(d.id)) return;
     const data = d.data() as { title?: string; subject?: string; description?: string };
-    const desc = (data.description || '').trim();
-    if (desc.length < 30) return;
-    seenNotes.set(d.id, {
+    candidates.set(d.id, {
       title: data.title || 'Library Note',
       subject: data.subject || 'General',
-      description: desc,
+      description: data.description,
     });
   });
 
   let notesIndexed = 0;
   let chunksSaved = 0;
 
-  for (const [noteId, meta] of Array.from(seenNotes.entries()).slice(0, 12)) {
+  for (const [noteId, meta] of Array.from(candidates.entries())) {
+    if (notesIndexed >= 12) break;
+    const inlineDesc = (meta.description || '').trim();
+    const resolvedText =
+      inlineDesc.length >= 30
+        ? inlineDesc
+        : (await getNoteExtractedText(noteId, meta.description)).trim();
+    if (resolvedText.length < 30) continue;
+
     const saved = await vectorizeAndSaveNote(
       userId,
       noteId,
       meta.title,
       meta.subject,
-      meta.description
+      resolvedText
     );
     if (saved > 0) {
       notesIndexed++;

@@ -34,6 +34,8 @@ import {
   formatFileSize,
   formatSubjectLabel,
   getCurriculumSubjectSuggestions,
+  isImageFile,
+  isPdfFile,
   MAX_NOTE_SIZE_BYTES,
   validateNoteUploadInput,
 } from '@/lib/noteUtils';
@@ -183,9 +185,9 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
     updateItem(item.id, { extracting: true, error: undefined });
     try {
       let text = '';
-      if (item.file.type === 'application/pdf' || item.file.name.toLowerCase().endsWith('.pdf')) {
+      if (isPdfFile(item.file)) {
         text = await extractTextFromPDF(item.file);
-      } else {
+      } else if (isImageFile(item.file)) {
         text = await extractTextFromImage(item.file);
       }
       updateItem(item.id, { description: text.slice(0, 50000), extracting: false });
@@ -242,7 +244,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
         }
 
         let finalDesc = item.description;
-        const isPdf = validated.mimeType === 'application/pdf' || validated.fileExt === 'pdf';
+        const isPdf = isPdfFile(item.file);
         if (!finalDesc && isPdf) {
           try {
             finalDesc = (await extractTextFromPDF(item.file)).slice(0, 50000);
@@ -256,7 +258,7 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
         if (!visualHash) {
           if (isPdf && !textHash) {
             visualHash = await computePDFVisualHash(item.file);
-          } else if (validated.mimeType.startsWith('image/')) {
+          } else if (isImageFile(item.file)) {
             visualHash = await computeImageVisualHash(item.file);
           }
         }
@@ -350,8 +352,10 @@ const UploadNoteModal: React.FC<UploadNoteModalProps> = ({
           university: meta?.university ?? (item.university || undefined),
           category: item.category,
           description: finalDesc || undefined,
+          contentHash: item.contentHash,
           textHash: meta?.textHash ?? item.textHash,
           visualHash: meta?.visualHash ?? item.visualHash,
+          skipDuplicateCheck: true,
           status: isAdmin ? 'published' : 'pending',
           userId: user.uid,
         });

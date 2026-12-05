@@ -24,6 +24,7 @@ import Sidebar from '@/components/Sidebar';
 import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
 import {
   EngagedNoteSnapshot,
+  pruneMissingNoteReferences,
   subscribeDownloadedNotes,
   subscribeLikedNotes,
   toggleBookmark,
@@ -90,6 +91,7 @@ function LibraryContent() {
   const [loadingSaved, setLoadingSaved] = useState(true);
   const [likedItems, setLikedItems] = useState<EngagedNoteSnapshot[]>([]);
   const [downloadedItems, setDownloadedItems] = useState<EngagedNoteSnapshot[]>([]);
+  const [staleNoteIds, setStaleNoteIds] = useState<Set<string>>(new Set());
 
   const mounted = useMounted();
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -123,19 +125,59 @@ function LibraryContent() {
     return map;
   }, [allNotes]);
 
-  const likedNotesList = useMemo(() => {
-    return likedItems.map((item) => {
-      const live = liveAllNotesMap.get(item.id);
-      return live || ({ ...item, id: item.id } as LibraryNote);
+  const myNotesMap = useMemo(() => {
+    const map = new Map<string, LibraryNote>();
+    myNotes.forEach((n) => map.set(n.id, n));
+    return map;
+  }, [myNotes]);
+
+  useEffect(() => {
+    if (!user || loadingAll || loadingUploaded) return;
+    const candidateIds = new Set<string>();
+    [...savedNotes, ...likedItems, ...downloadedItems].forEach((item) => {
+      if (!liveAllNotesMap.has(item.id) && !myNotesMap.has(item.id) && !staleNoteIds.has(item.id)) {
+        candidateIds.add(item.id);
+      }
     });
-  }, [likedItems, liveAllNotesMap]);
+    if (candidateIds.size === 0) return;
+
+    let active = true;
+    void pruneMissingNoteReferences(user.uid, Array.from(candidateIds)).then((missing) => {
+      if (active && missing.size > 0) {
+        setStaleNoteIds((prev) => {
+          const next = new Set(prev);
+          missing.forEach((id) => next.add(id));
+          return next;
+        });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [user, loadingAll, loadingUploaded, savedNotes, likedItems, downloadedItems, liveAllNotesMap, myNotesMap, staleNoteIds]);
+
+  const visibleSavedNotes = useMemo(
+    () => savedNotes.filter((n) => !staleNoteIds.has(n.id)),
+    [savedNotes, staleNoteIds]
+  );
+
+  const likedNotesList = useMemo(() => {
+    return likedItems
+      .filter((item) => !staleNoteIds.has(item.id))
+      .map((item) => {
+        const live = liveAllNotesMap.get(item.id) || myNotesMap.get(item.id);
+        return live || ({ ...item, id: item.id } as LibraryNote);
+      });
+  }, [likedItems, liveAllNotesMap, myNotesMap, staleNoteIds]);
 
   const downloadedNotesList = useMemo(() => {
-    return downloadedItems.map((item) => {
-      const live = liveAllNotesMap.get(item.id);
-      return live || ({ ...item, id: item.id } as LibraryNote);
-    });
-  }, [downloadedItems, liveAllNotesMap]);
+    return downloadedItems
+      .filter((item) => !staleNoteIds.has(item.id))
+      .map((item) => {
+        const live = liveAllNotesMap.get(item.id) || myNotesMap.get(item.id);
+        return live || ({ ...item, id: item.id } as LibraryNote);
+      });
+  }, [downloadedItems, liveAllNotesMap, myNotesMap, staleNoteIds]);
 
   useEffect(() => {
     if (mounted && !loading && !user) {
@@ -484,7 +526,7 @@ function LibraryContent() {
               activeSubTab === 'saved' ? 'text-[#141413]' : 'text-[#8A8A83] hover:text-[#141413]'
             }`}
           >
-            Saved Bookmarks ({savedNotes.length})
+            Saved Bookmarks ({visibleSavedNotes.length})
             {activeSubTab === 'saved' && (
               <motion.div layoutId="sub-tab-underline" className="absolute bottom-0 inset-x-0 h-0.5 bg-[#1D4ED8]" />
             )}
@@ -587,8 +629,8 @@ function LibraryContent() {
                   <div className="flex justify-center py-12">
                     <Loader2 className="animate-spin text-slate-300" size={32} />
                   </div>
-                ) : savedNotes.length > 0 ? (
-                  savedNotes.map((note) => {
+                ) : visibleSavedNotes.length > 0 ? (
+                  visibleSavedNotes.map((note) => {
                     const alertData = getRecallAlert(note.bookmarkedAt);
                     const isTimeAlert = alertData && !alertData.color.includes('indigo');
                     return (
