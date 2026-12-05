@@ -14,7 +14,6 @@ import {
   doc,
   getDoc,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   where,
@@ -162,21 +161,21 @@ function DocumentViewerStudioContent() {
 
     const voiceQ = query(
       collection(db, 'users', user.uid, 'noteVoiceNotes'),
-      where('noteId', '==', noteId),
-      orderBy('createdAt', 'desc')
+      where('noteId', '==', noteId)
     );
     const unsubVoice = onSnapshot(
       voiceQ,
       (snap) => {
-        setVoiceNotes(
-          snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<VoiceNoteRecord, 'id'>),
-          }))
-        );
+        const items = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<VoiceNoteRecord, 'id'>),
+        }));
+        items.sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
+        setVoiceNotes(items);
       },
-      () => {
-        // Ignore if index not yet built or empty
+      (err) => {
+        console.error('Failed to load noteVoiceNotes:', err);
+        toast.error('Could not load voice notes for this document.');
       }
     );
 
@@ -300,7 +299,12 @@ function DocumentViewerStudioContent() {
     if (!user || !activeCard) return;
     await saveDeckCardReview(user.uid, noteId, activeCard.id, quality);
     setFlipped(false);
-    setReviewIdx((idx) => (idx + 1 >= activeReviewList.length ? 0 : idx + 1));
+    if (dueCards.length > 0) {
+      // Reviewed card leaves dueCards, so keep index at 0 to avoid skipping the next due card
+      setReviewIdx(0);
+    } else {
+      setReviewIdx((idx) => (idx + 1 >= activeReviewList.length ? 0 : idx + 1));
+    }
     toast.success(
       quality <= 2 ? 'Scheduled again for 1 day (SM-2).' : 'SM-2 review interval updated!'
     );
