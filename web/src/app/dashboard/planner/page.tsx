@@ -6,14 +6,18 @@ import Sidebar from '@/components/Sidebar';
 import { useAuth } from '@/hooks/useAuth';
 import { useMounted } from '@/hooks/useMounted';
 import { db } from '@/lib/firebase';
-import { doc, setDoc, collection, onSnapshot, query } from 'firebase/firestore';
+import { doc, setDoc, deleteDoc, collection, onSnapshot, query } from 'firebase/firestore';
 import { generateAI } from '@/lib/aiClient';
+import { getLocalDaysRemaining, sanitizePlanDocId } from '@/lib/studyPlanUtils';
 import { 
   CalendarRange, 
   Sparkles, 
   ChevronRight, 
   Check, 
-  Loader2
+  Loader2,
+  Trash2,
+  AlertTriangle,
+  X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -40,8 +44,22 @@ interface StudyPlan {
   updatedAt: string;
 }
 
-function sanitizePlanDocId(subjectName: string): string {
-  return subjectName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'study_plan';
+function formatPlanCountdown(plan: StudyPlan): { label: string; isExpired: boolean } {
+  const daysLeft = getLocalDaysRemaining(plan.examDate);
+  if (daysLeft === null) {
+    return { label: `Exam in ${plan.daysRemaining} days`, isExpired: false };
+  }
+  if (daysLeft < 0) {
+    const ago = Math.abs(daysLeft);
+    return { label: `Expired · ${ago} ${ago === 1 ? 'day' : 'days'} ago`, isExpired: true };
+  }
+  if (daysLeft === 0) {
+    return { label: 'Exam Today', isExpired: false };
+  }
+  if (daysLeft === 1) {
+    return { label: 'Exam Tomorrow', isExpired: false };
+  }
+  return { label: `Exam in ${daysLeft} days`, isExpired: false };
 }
 
 export default function PlannerPage() {
@@ -57,6 +75,10 @@ export default function PlannerPage() {
 
   // Planner states
   const [generating, setGenerating] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [pendingConflictPlan, setPendingConflictPlan] = useState<StudyPlan | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
   const [savedPlans, setSavedPlans] = useState<StudyPlan[]>([]);
   const [activePlan, setActivePlan] = useState<StudyPlan | null>(null);
   const [checkedTasks, setCheckedTasks] = useState<string[]>([]); // "day-idx" values
@@ -121,51 +143,61 @@ export default function PlannerPage() {
     };
   }, [user, mounted]);
 
-  const handleCreatePlan = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!subject || !examDate || !user) return;
+  const matchingExistingPlan = subject.trim()
+    ? savedPlans.find(
+        (p) =>
+          p.id === sanitizePlanDocId(subject) ||
+          p.subject.trim().toLowerCase() === subject.trim().toLowerCase()
+      ) || null
+    : null;
 
-    // Parse YYYY-MM-DD in local time to avoid UTC offset off-by-one errors
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const [y, m, d] = examDate.split('-').map(Number);
-    const target = new Date(y, m - 1, d);
-    const diffTime = target.getTime() - today.getTime();
-    const daysRemaining = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  const generateAndSavePlan = async (mode: 'create' | 'separate' | 'replace', existingPlan?: StudyPlan | null) => {
+    const cleanSubject = subject.trim();
+    if (!cleanSubject || !examDate || !user) return;
 
-    if (daysRemaining <= 0) {
-      alert("Exam date must be in the future!");
+    const daysRemaining = getLocalDaysRemaining(examDate);
+    if (daysRemaining === null || daysRemaining <= 0) {
+      setFormError('Exam date must be in the future.');
       return;
     }
 
     if (daysRemaining > 30) {
-      alert("Please enter an exam date within the next 30 days to generate a targeted revision schedule.");
+      setFormError('Please enter an exam date within the next 30 days for a targeted schedule.');
       return;
     }
 
+    setFormError('');
+    setPendingConflictPlan(null);
     setGenerating(true);
     try {
       const generatedPlan = await generateAI({
         type: 'planner',
-        subject,
+        subject: cleanSubject,
         daysRemaining,
         branch: userData?.branch || 'cse',
-        semester: userData?.semester || '1'
+        semester: userData?.semester || '1',
       });
 
       if (Array.isArray(generatedPlan)) {
-        const planId = sanitizePlanDocId(subject);
+        const baseId = sanitizePlanDocId(cleanSubject);
+        const planId =
+          mode === 'replace' && existingPlan
+            ? existingPlan.id
+            : mode === 'separate'
+            ? `${baseId}_${Date.now().toString(36)}`
+            : baseId;
+
         const planDocRef = doc(db, 'users', user.uid, 'studyPlans', planId);
         const planPayload: StudyPlan = {
           id: planId,
-          subject,
+          subject: cleanSubject,
           examDate,
           daysRemaining,
           branch: userData?.branch || 'cse',
           semester: userData?.semester || '1',
           plan: generatedPlan as PlanDay[],
           progress: [],
-          updatedAt: new Date().toISOString()
+          updatedAt: new Date().toISOString(),
         };
 
         await setDoc(planDocRef, planPayload);
@@ -174,13 +206,53 @@ export default function PlannerPage() {
         setSubject('');
         setExamDate('');
       } else {
-        throw new Error("Invalid plan array returned.");
+        throw new Error('Invalid plan array returned.');
       }
     } catch (err) {
-      console.error("Error creating plan:", err);
-      alert("Failed to generate plan. Please verify your exam date and try again.");
+      console.error('Error creating plan:', err);
+      setFormError('Failed to generate plan. Please verify your exam date and try again.');
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const handleCreatePlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!subject.trim() || !examDate || !user) return;
+
+    const daysRemaining = getLocalDaysRemaining(examDate);
+    if (daysRemaining === null || daysRemaining <= 0) {
+      setFormError('Exam date must be in the future.');
+      return;
+    }
+    if (daysRemaining > 30) {
+      setFormError('Please enter an exam date within the next 30 days for a targeted schedule.');
+      return;
+    }
+
+    setFormError('');
+    if (matchingExistingPlan) {
+      setPendingConflictPlan(matchingExistingPlan);
+      return;
+    }
+
+    await generateAndSavePlan('create');
+  };
+
+  const handleDeletePlan = async (planId: string) => {
+    if (!user || deletingPlanId) return;
+    setDeletingPlanId(planId);
+    try {
+      await deleteDoc(doc(db, 'users', user.uid, 'studyPlans', planId));
+      setConfirmDeleteId(null);
+      if (pendingConflictPlan?.id === planId) {
+        setPendingConflictPlan(null);
+      }
+    } catch (err) {
+      console.error('Error deleting plan:', err);
+      setFormError('Could not delete roadmap. Please try again.');
+    } finally {
+      setDeletingPlanId(null);
     }
   };
 
@@ -265,7 +337,11 @@ export default function PlannerPage() {
                     required
                     type="text"
                     value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
+                    onChange={(e) => {
+                      setSubject(e.target.value);
+                      setPendingConflictPlan(null);
+                      setFormError('');
+                    }}
                     placeholder="e.g. Database Management Systems"
                     className="w-full px-3.5 h-10 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg outline-none focus:border-[#1D4ED8] focus:bg-white transition-colors font-medium text-xs text-[#141413]"
                   />
@@ -277,14 +353,69 @@ export default function PlannerPage() {
                     required
                     type="date"
                     value={examDate}
-                    onChange={(e) => setExamDate(e.target.value)}
+                    onChange={(e) => {
+                      setExamDate(e.target.value);
+                      setFormError('');
+                    }}
                     className="w-full px-3.5 h-10 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg outline-none focus:border-[#1D4ED8] focus:bg-white transition-colors font-medium text-xs text-[#141413] cursor-pointer"
                   />
                 </div>
 
+                {formError && (
+                  <div className="p-2.5 rounded-lg bg-[#FFF1F2] border border-[#FECDD3] text-[11px] font-medium text-[#BE123C]">
+                    {formError}
+                  </div>
+                )}
+
+                {pendingConflictPlan ? (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
+                    <div className="flex items-start gap-2 text-amber-900">
+                      <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-600" />
+                      <p className="text-[11px] leading-relaxed font-medium">
+                        A roadmap for <span className="font-bold">&quot;{pendingConflictPlan.subject}&quot;</span> already exists ({pendingConflictPlan.progress?.length || 0} completed tasks). Replacing it will overwrite its progress.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        disabled={generating}
+                        onClick={() => void generateAndSavePlan('separate', pendingConflictPlan)}
+                        className="flex-1 h-8 px-2.5 bg-[#141413] hover:bg-[#272725] text-white text-[11px] font-semibold rounded-lg cursor-pointer"
+                      >
+                        Keep Both (New)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={generating}
+                        onClick={() => void generateAndSavePlan('replace', pendingConflictPlan)}
+                        className="flex-1 h-8 px-2.5 bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold rounded-lg cursor-pointer"
+                      >
+                        Replace Existing
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingConflictPlan(null)}
+                        className="h-8 px-2 bg-white border border-amber-200 text-amber-900 rounded-lg text-[11px] font-semibold cursor-pointer"
+                        aria-label="Cancel overwrite confirmation"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  matchingExistingPlan && (
+                    <div className="p-2.5 rounded-lg bg-amber-50/80 border border-amber-200 flex items-start gap-2 text-[11px] text-amber-800">
+                      <AlertTriangle size={13} className="shrink-0 mt-0.5 text-amber-600" />
+                      <span>
+                        Existing roadmap found for <span className="font-semibold">{matchingExistingPlan.subject}</span>; you will be prompted to keep both or replace.
+                      </span>
+                    </div>
+                  )
+                )}
+
                 <button
                   type="submit"
-                  disabled={generating || !subject || !examDate}
+                  disabled={generating || !subject.trim() || !examDate}
                   className="w-full h-10 bg-[#141413] hover:bg-[#272725] text-white font-semibold rounded-lg text-xs flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   {generating ? (
@@ -308,25 +439,77 @@ export default function PlannerPage() {
               
               {savedPlans.length > 0 ? (
                 <div className="flex flex-col gap-2.5">
-                  {savedPlans.map(plan => (
-                    <button
-                      key={plan.id}
-                      onClick={() => selectPlan(plan)}
-                      className={`w-full p-4 rounded-2xl border text-left flex items-center justify-between cursor-pointer transition-all hover:shadow-sm ${
-                        activePlan?.subject === plan.subject
-                          ? 'border-indigo-300 bg-indigo-50/20 text-indigo-700 font-bold'
-                          : 'border-slate-100 bg-white text-slate-600 hover:border-slate-200'
-                      }`}
-                    >
-                      <div className="truncate pr-3">
-                        <span className="text-xs font-bold block truncate">{plan.subject}</span>
-                        <span className="text-[10px] text-slate-400 font-semibold uppercase mt-0.5 tracking-wider block">
-                          Exam in {plan.daysRemaining} days
-                        </span>
+                  {savedPlans.map((plan) => {
+                    const countdown = formatPlanCountdown(plan);
+                    const isSelected = activePlan?.id === plan.id;
+                    const isConfirming = confirmDeleteId === plan.id;
+                    return (
+                      <div
+                        key={plan.id}
+                        className={`w-full p-3.5 rounded-2xl border flex items-center justify-between gap-2 transition-all ${
+                          isSelected
+                            ? 'border-indigo-300 bg-indigo-50/20 text-indigo-700'
+                            : 'border-slate-100 bg-white text-slate-600 hover:border-slate-200'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => selectPlan(plan)}
+                          className="min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold block truncate">{plan.subject}</span>
+                            {countdown.isExpired && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-bold uppercase shrink-0">
+                                Expired
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={`text-[10px] font-semibold uppercase mt-0.5 tracking-wider block ${
+                              countdown.isExpired ? 'text-rose-600' : 'text-slate-400'
+                            }`}
+                          >
+                            {countdown.label}
+                          </span>
+                        </button>
+
+                        {isConfirming ? (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={deletingPlanId === plan.id}
+                              onClick={() => void handleDeletePlan(plan.id)}
+                              className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer"
+                            >
+                              {deletingPlanId === plan.id ? '...' : 'Delete'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer"
+                              aria-label="Cancel delete"
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(plan.id)}
+                              aria-label={`Delete ${plan.subject}`}
+                              title="Delete roadmap"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                            <ChevronRight size={15} className="text-slate-400" />
+                          </div>
+                        )}
                       </div>
-                      <ChevronRight size={16} className="shrink-0" />
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="text-center p-6 bg-slate-50/50 border border-slate-100 rounded-2xl">
@@ -368,14 +551,50 @@ export default function PlannerPage() {
                   
                   {/* Progress Header */}
                   <div className="bg-white border border-slate-100 rounded-3xl p-6 shadow-sm flex flex-col gap-4">
-                    <div className="flex justify-between items-start">
+                    <div className="flex justify-between items-start gap-3">
                       <div>
                         <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">REVISION CHECKLIST</span>
                         <h2 className="text-2xl font-black text-slate-800 mt-1">{activePlan.subject}</h2>
+                        <p className="text-xs text-slate-500 mt-1">
+                          {formatPlanCountdown(activePlan).label}
+                          {activePlan.examDate ? ` (${activePlan.examDate})` : ''}
+                        </p>
                       </div>
-                      <span className="px-3 py-1 bg-green-50 text-green-700 text-xs font-black rounded-full">
-                        {completionPercentage}% Done
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="px-3 py-1 bg-green-50 text-green-700 text-xs font-black rounded-full">
+                          {completionPercentage}% Done
+                        </span>
+                        {confirmDeleteId === activePlan.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={deletingPlanId === activePlan.id}
+                              onClick={() => void handleDeletePlan(activePlan.id)}
+                              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg cursor-pointer"
+                            >
+                              {deletingPlanId === activePlan.id ? 'Deleting...' : 'Confirm Delete'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-slate-800 cursor-pointer"
+                              aria-label="Cancel delete"
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(activePlan.id)}
+                            aria-label={`Delete ${activePlan.subject}`}
+                            title="Delete this study plan"
+                            className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition-colors cursor-pointer"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {/* Progress Bar */}

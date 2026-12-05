@@ -33,6 +33,7 @@ import { Subject, subscribeCurriculumProgress } from '@/lib/curriculumData';
 import { deleteNoteCompletely, openProtectedNote } from '@/lib/storage';
 import { useMounted } from '@/hooks/useMounted';
 import { GroupableNote } from '@/lib/noteUtils';
+import { getLocalDaysRemaining, parseLocalDateString } from '@/lib/studyPlanUtils';
 
 interface LibraryUserData {
   branch?: string;
@@ -292,7 +293,6 @@ function LibraryContent() {
     const unsubscribePlans = onSnapshot(
       plansQuery,
       (snapshot) => {
-        const now = Date.now();
         const computed = snapshot.docs
           .map((d) => ({
             id: d.id,
@@ -300,20 +300,18 @@ function LibraryContent() {
           }))
           .filter((plan) => Boolean(plan.examDate))
           .map((plan) => {
-            const parsed = new Date(plan.examDate as string);
-            const diffMs = parsed.getTime() - now;
-            const daysLeft = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+            const parsed = parseLocalDateString(plan.examDate);
+            const daysLeft = getLocalDaysRemaining(plan.examDate);
+            if (!parsed || daysLeft === null || daysLeft < 0) return null;
             return {
               id: plan.id,
               subject: plan.subjectName || plan.subject || plan.title || 'Scheduled Exam',
-              date: Number.isNaN(parsed.getTime())
-                ? String(plan.examDate)
-                : parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+              date: parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
               daysLeft,
               timestamp: parsed.getTime(),
             };
           })
-          .filter((exam) => !Number.isNaN(exam.timestamp) && exam.timestamp >= now - 86400000)
+          .filter((exam): exam is NonNullable<typeof exam> => exam !== null)
           .sort((a, b) => {
             if (a.timestamp !== b.timestamp) return a.timestamp - b.timestamp;
             return a.subject.localeCompare(b.subject, undefined, { numeric: true, sensitivity: 'base' });

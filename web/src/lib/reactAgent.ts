@@ -2,6 +2,7 @@ import { db } from './firebase';
 import { doc, setDoc } from 'firebase/firestore';
 import { generateAI } from './aiClient';
 import { parseAIJson } from './aiHelpers';
+import { getLocalDaysRemaining, sanitizePlanDocId } from './studyPlanUtils';
 import { searchUserNoteVectors, VectorSearchMatch } from './voiceAndVector';
 
 export interface ReActStep {
@@ -60,16 +61,7 @@ function defaultFutureDate(daysAhead: number = 7): string {
 }
 
 function computeLocalDaysRemaining(dueDate: string): number {
-  const parts = dueDate.split('-').map(Number);
-  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return 7;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const target = new Date(parts[0], parts[1] - 1, parts[2]);
-  return Math.max(1, Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)));
-}
-
-function sanitizePlanId(name: string): string {
-  return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'voice_task';
+  return Math.max(1, getLocalDaysRemaining(dueDate) ?? 7);
 }
 
 /**
@@ -159,7 +151,7 @@ export function downloadIcsEvent(item: { title: string; subject: string; dueDate
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${sanitizePlanId(item.title)}.ics`;
+  a.download = `${sanitizePlanDocId(item.title)}.ics`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -310,7 +302,7 @@ export async function runVoiceReActAgent(params: {
 
     let addedToPlanner = false;
     try {
-      const planId = sanitizePlanId(`${itemSubject}_${title}`);
+      const planId = sanitizePlanDocId(`${itemSubject}_${title}`);
       const diffDays = computeLocalDaysRemaining(dueDate);
       await setDoc(
         doc(db, 'users', userId, 'studyPlans', planId),
