@@ -1,152 +1,10 @@
 import {
   AIPayload,
-  ChatHistoryItem,
   NON_STUDY_REFUSAL_MESSAGE,
-  buildAIRequestConfig,
-  callOpenAICompatibleProvider,
   getErrorMessage,
   isClearlyNonStudyPrompt,
-  parseAIJson,
-  sanitizeHistory,
 } from './aiHelpers';
-
-const getBrowserGeminiApiKey = () => process.env.NEXT_PUBLIC_GEMINI_API_KEY || '';
-const getBrowserGroqApiKey = () => process.env.NEXT_PUBLIC_GROQ_API_KEY || '';
-const getBrowserOpenRouterApiKey = () => process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || '';
-
-/**
- * Browser-side completions: Gemini REST API Fetch
- */
-async function generateBrowserWithGemini(
-  prompt: string,
-  systemPrompt: string,
-  jsonMode: boolean,
-  history?: ChatHistoryItem[]
-): Promise<string> {
-  const apiKey = getBrowserGeminiApiKey();
-  if (!apiKey) {
-    throw new Error('Gemini API key is not configured.');
-  }
-
-  const sanitizedHistory = sanitizeHistory(history);
-  const contents = [
-    ...sanitizedHistory.map((m) => ({
-      role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content }],
-    })),
-    { role: 'user', parts: [{ text: prompt }] },
-  ];
-
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents,
-        generationConfig: jsonMode ? { responseMimeType: 'application/json' } : undefined,
-      }),
-    }
-  );
-
-  if (!response.ok) {
-    const errData = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
-    throw new Error(errData.error?.message || `Gemini API returned error status ${response.status}`);
-  }
-
-  const data = (await response.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  };
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) {
-    throw new Error('Gemini returned an empty response.');
-  }
-  return text;
-}
-
-/**
- * Client-Side Browser completions Multi-Provider Failover Router
- */
-async function generateBrowserMultiProvider(
-  prompt: string,
-  systemPrompt: string,
-  jsonMode: boolean,
-  history?: ChatHistoryItem[]
-): Promise<string> {
-  const referer = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
-
-  const providers: { name: string; run: () => Promise<string> }[] = [
-    {
-      name: 'Gemini',
-      run: () => generateBrowserWithGemini(prompt, systemPrompt, jsonMode, history),
-    },
-    {
-      name: 'Groq (openai/gpt-oss-120b)',
-      run: () =>
-        callOpenAICompatibleProvider({
-          endpoint: 'https://api.groq.com/openai/v1/chat/completions',
-          apiKey: getBrowserGroqApiKey(),
-          model: 'openai/gpt-oss-120b',
-          providerName: 'Groq',
-          prompt,
-          systemPrompt,
-          jsonMode,
-          history,
-        }),
-    },
-    {
-      name: 'OpenRouter (google/gemini-4-neon)',
-      run: () =>
-        callOpenAICompatibleProvider({
-          endpoint: 'https://openrouter.ai/api/v1/chat/completions',
-          apiKey: getBrowserOpenRouterApiKey(),
-          model: 'google/gemini-4-neon',
-          providerName: 'OpenRouter',
-          prompt,
-          systemPrompt,
-          jsonMode: false,
-          history,
-          maxTokens: 1800,
-          extraHeaders: {
-            'HTTP-Referer': referer,
-            'X-Title': 'Study Hub',
-          },
-        }),
-    },
-    {
-      name: 'OpenRouter Free Fallback',
-      run: () =>
-        callOpenAICompatibleProvider({
-          endpoint: 'https://openrouter.ai/api/v1/chat/completions',
-          apiKey: getBrowserOpenRouterApiKey(),
-          model: 'nvidia/nemotron-3.5-super-vl:free',
-          providerName: 'OpenRouter Free',
-          prompt,
-          systemPrompt,
-          jsonMode: false,
-          history,
-          maxTokens: 1800,
-          extraHeaders: {
-            'HTTP-Referer': referer,
-            'X-Title': 'Study Hub',
-          },
-        }),
-    },
-  ];
-
-  let lastError: unknown;
-  for (const provider of providers) {
-    try {
-      return await provider.run();
-    } catch (err: unknown) {
-      lastError = err;
-      console.warn(`Browser AI Failover: ${provider.name} failed:`, getErrorMessage(err));
-    }
-  }
-
-  throw new Error(`Browser AI generation failed for all providers. Last error: ${getErrorMessage(lastError)}`);
-}
+import { callAIGateway } from './aiGatewayClient';
 
 // ==========================================
 // ⚡ RAG-LITE CACHE & RETRIEVAL (FAQ CACHE)
@@ -446,36 +304,9 @@ async function executeCoreAI(payload: AIPayload) {
     throw new Error('OCR type is no longer handled via browser API. Use client-side WASM extractTextFromPDF or extractTextFromImage.');
   }
 
-  // 1. Try secure Server-Side Node API handler first
-  try {
-    const response = await fetch('/api/ai/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-
-    if (response.ok) {
-      const data = (await response.json()) as { result: unknown };
-      return data.result;
-    }
-
-    if (response.status !== 404) {
-      const errData = (await response.json().catch(() => ({}))) as { error?: string };
-      throw new Error(errData.error || `Server returned error status ${response.status}`);
-    }
-  } catch (serverError: unknown) {
-    // Only cascade to browser execution when the API route is unavailable (e.g. static export 404 or network error)
-    console.warn('API route unavailable, falling back to browser-side Multi-Provider Cascade:', getErrorMessage(serverError));
-  }
-
-  // 2. Browser-Side Fallback Execution (static export hosting)
-  const config = buildAIRequestConfig(payload);
-  const responseText = await generateBrowserMultiProvider(
-    config.prompt,
-    config.systemPrompt,
-    config.jsonMode,
-    config.history
-  );
-
-  return config.jsonMode ? parseAIJson(responseText, config.expectArray) : responseText;
+  const data = await callAIGateway<{ result: unknown }>({
+    action: 'generate',
+    payload,
+  });
+  return data.result;
 }

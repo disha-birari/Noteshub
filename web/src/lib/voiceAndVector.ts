@@ -1,4 +1,5 @@
 import { db } from './firebase';
+import { callAIGateway } from './aiGatewayClient';
 import {
   collection,
   doc,
@@ -26,10 +27,6 @@ export interface VectorSearchMatch {
   similarity: number;
 }
 
-const getGroqKey = () => process.env.NEXT_PUBLIC_GROQ_API_KEY || '';
-const getGeminiKey = () => process.env.NEXT_PUBLIC_GEMINI_API_KEY || '';
-const getOpenRouterKey = () => process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || '';
-
 export interface TranscriptSegment {
   start: number;
   end: number;
@@ -43,14 +40,10 @@ export interface WhisperTranscriptionResult {
 }
 
 /**
- * Transcribes recorded or uploaded lecture audio using Groq Whisper ASR
- * with segment timestamps (cascading from whisper-large-v3-turbo to whisper-large-v3).
+ * Transcribes recorded or uploaded lecture audio via the server-side `ai-gateway`
+ * Edge Function (Groq Whisper ASR with segment timestamps).
  */
 export async function transcribeLectureAudioDetailed(audio: Blob | File): Promise<WhisperTranscriptionResult> {
-  const apiKey = getGroqKey();
-  if (!apiKey) {
-    throw new Error('Groq API key is not configured for Whisper ASR.');
-  }
   if (audio.size <= 0) {
     throw new Error('Audio recording is empty.');
   }
@@ -69,50 +62,25 @@ export async function transcribeLectureAudioDetailed(audio: Blob | File): Promis
     : 'webm';
   const fileName = audio instanceof File ? audio.name : `lecture_${Date.now()}.${extFromType}`;
 
-  const models = ['whisper-large-v3-turbo', 'whisper-large-v3'];
-  let lastError = 'Whisper ASR failed.';
+  const formData = new FormData();
+  formData.append('file', audio, fileName);
 
-  for (const model of models) {
-    const formData = new FormData();
-    formData.append('file', audio, fileName);
-    formData.append('model', model);
-    formData.append('response_format', 'verbose_json');
+  const data = await callAIGateway<{
+    text?: string;
+    segments?: TranscriptSegment[];
+    modelUsed?: string;
+  }>(formData);
 
-    const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: formData,
-    });
-
-    if (!response.ok) {
-      const errData = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
-      lastError = errData.error?.message || `Whisper ASR (${model}) returned status ${response.status}`;
-      continue;
-    }
-
-    const data = (await response.json()) as {
-      text?: string;
-      segments?: Array<{ start?: number; end?: number; text?: string }>;
-    };
-    const transcript = data.text?.trim();
-    if (transcript) {
-      const segments: TranscriptSegment[] = Array.isArray(data.segments)
-        ? data.segments
-            .filter((s) => typeof s.text === 'string' && s.text.trim().length > 0)
-            .map((s) => ({
-              start: Number(s.start || 0),
-              end: Number(s.end || 0),
-              text: String(s.text || '').trim(),
-            }))
-        : [];
-      return { text: transcript, segments, modelUsed: model };
-    }
-    lastError = 'Whisper ASR returned an empty transcript (no speech detected).';
+  const transcript = data.text?.trim();
+  if (!transcript) {
+    throw new Error('Whisper ASR returned an empty transcript (no speech detected).');
   }
 
-  throw new Error(lastError);
+  return {
+    text: transcript,
+    segments: Array.isArray(data.segments) ? data.segments : [],
+    modelUsed: data.modelUsed || 'whisper-large-v3-turbo',
+  };
 }
 
 export async function transcribeLectureAudio(audio: Blob | File): Promise<string> {
@@ -164,64 +132,24 @@ export interface EmbeddingResult {
 }
 
 /**
- * Generates a semantic embedding vector via OpenRouter (openai/text-embedding-3-small),
- * falling back to Gemini (gemini-embedding-001) or deterministic local hashing.
+ * Generates a semantic embedding vector via the server-side `ai-gateway` Edge Function,
+ * falling back to deterministic local hashing when offline or external providers fail.
  */
 export async function embedTextWithModel(text: string): Promise<EmbeddingResult> {
   const input = text.slice(0, 8000);
-  const openRouterKey = getOpenRouterKey();
-
-  if (openRouterKey) {
-    try {
-      const response = await fetch('https://openrouter.ai/api/v1/embeddings', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${openRouterKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: 'openai/text-embedding-3-small',
-          input,
-        }),
-      });
-      if (response.ok) {
-        const data = (await response.json()) as {
-          data?: { embedding?: number[] }[];
-        };
-        const values = data.data?.[0]?.embedding;
-        if (Array.isArray(values) && values.length > 0) {
-          return { values, model: 'openrouter/text-embedding-3-small' };
-        }
-      }
-    } catch {
-      // Fall through to Gemini / local fallback
+  try {
+    const data = await callAIGateway<{ values?: number[]; model?: string }>({
+      action: 'embed',
+      text: input,
+    });
+    if (Array.isArray(data.values) && data.values.length > 0) {
+      return {
+        values: data.values,
+        model: data.model || 'openrouter/text-embedding-3-small',
+      };
     }
-  }
-
-  const geminiKey = getGeminiKey();
-  if (geminiKey) {
-    try {
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key=${geminiKey}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: 'models/gemini-embedding-001',
-            content: { parts: [{ text: input }] },
-          }),
-        }
-      );
-      if (response.ok) {
-        const data = (await response.json()) as { embedding?: { values?: number[] } };
-        const values = data.embedding?.values;
-        if (Array.isArray(values) && values.length > 0) {
-          return { values, model: 'gemini/gemini-embedding-001' };
-        }
-      }
-    } catch {
-      // Fall through to local semantic hash fallback
-    }
+  } catch {
+    // Fall through to local semantic hash fallback
   }
 
   return {

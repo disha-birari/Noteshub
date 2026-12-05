@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import {
   Folder,
@@ -22,6 +22,7 @@ import {
 import { signOut } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 import { useAuth } from '@/hooks/useAuth';
+import { checkIsAdminRole } from '@/lib/storage';
 import BrandLogo from '@/components/BrandLogo';
 
 const NAV_GROUPS = [
@@ -61,6 +62,28 @@ const Sidebar = () => {
   const pathname = usePathname();
   const { user } = useAuth();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const [verifiedAdminUid, setVerifiedAdminUid] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    checkIsAdminRole()
+      .then((allowed) => {
+        if (!cancelled) {
+          setVerifiedAdminUid(allowed ? user.uid : null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setVerifiedAdminUid(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const isAdmin = Boolean(user && verifiedAdminUid === user.uid);
 
   const handleSignOut = async () => {
     await signOut(auth);
@@ -141,7 +164,7 @@ const Sidebar = () => {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5 scrollbar-none">
-          {NAV_GROUPS.map((group) => (
+          {NAV_GROUPS.filter((group) => group.label !== 'Moderation' || isAdmin).map((group) => (
             <div key={group.label} className="space-y-1">
               <div className="px-3 pb-1 text-[11px] font-semibold text-[#8A8A83] tracking-wide">
                 {group.label}
