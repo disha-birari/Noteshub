@@ -101,7 +101,7 @@ function DocumentViewerStudioContent() {
   const [reviewIdx, setReviewIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [generatingCards, setGeneratingCards] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs] = useState(() => Date.now());
 
   // Timestamped Voice Notes states
   const [voiceNotes, setVoiceNotes] = useState<VoiceNoteRecord[]>([]);
@@ -299,7 +299,6 @@ function DocumentViewerStudioContent() {
   const handleGradeCard = async (quality: SM2Quality) => {
     if (!user || !activeCard) return;
     await saveDeckCardReview(user.uid, noteId, activeCard.id, quality);
-    setNowMs(Date.now());
     setFlipped(false);
     setReviewIdx((idx) => (idx + 1 >= activeReviewList.length ? 0 : idx + 1));
     toast.success(
