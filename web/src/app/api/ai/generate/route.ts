@@ -12,9 +12,9 @@ import {
   sanitizeHistory,
 } from '@/lib/aiHelpers';
 
-const geminiApiKey = process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY || '';
-const groqApiKey = process.env.GROQ_API_KEY || process.env.NEXT_PUBLIC_GROQ_API_KEY || '';
-const openRouterApiKey = process.env.OPENROUTER_API_KEY || process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || '';
+const geminiApiKey = process.env.GEMINI_API_KEY || '';
+const groqApiKey = process.env.GROQ_API_KEY || '';
+const openRouterApiKey = process.env.OPENROUTER_API_KEY || '';
 
 async function generateWithGemini(
   prompt: string,

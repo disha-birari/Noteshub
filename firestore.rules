@@ -277,10 +277,12 @@ service cloud.firestore {
                         resource.data.status == 'published' &&
                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'likes', 'downloads']) &&
                         areFieldsUnchanged(['title', 'subject', 'subjectKey', 'contentHash', 'textHash', 'visualHash', 'university', 'category', 'url', 'uploadedBy', 'createdAt', 'branch', 'semester', 'year', 'qualityScore', 'description', 'fileName', 'fileType', 'fileSize', 'filePath', 'status', 'moderatedBy', 'moderatedAt', 'rejectionReason']) &&
-                        request.resource.data.views is number && request.resource.data.views >= resource.data.views &&
+                        request.resource.data.views is number &&
+                        (request.resource.data.views == resource.data.views || request.resource.data.views == resource.data.views + 1) &&
                         request.resource.data.likes is number && request.resource.data.likes >= 0 &&
                         (request.resource.data.likes == resource.data.likes || request.resource.data.likes == resource.data.likes + 1 || request.resource.data.likes == resource.data.likes - 1) &&
-                        request.resource.data.downloads is number && request.resource.data.downloads >= resource.data.downloads
+                        request.resource.data.downloads is number &&
+                        (request.resource.data.downloads == resource.data.downloads || request.resource.data.downloads == resource.data.downloads + 1)
                       )
                     );
 
@@ -301,7 +303,9 @@ service cloud.firestore {
                       (
                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount']) &&
                         areFieldsUnchanged(['name', 'description', 'branch', 'semester', 'createdBy', 'creatorName', 'createdAt']) &&
-                        request.resource.data.memberCount is number
+                        request.resource.data.memberCount is number &&
+                        request.resource.data.memberCount >= 0 &&
+                        (request.resource.data.memberCount == resource.data.memberCount + 1 || request.resource.data.memberCount == resource.data.memberCount - 1)
                       )
                     );
                     
