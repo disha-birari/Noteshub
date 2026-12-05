@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Award,
   Check,
@@ -18,15 +18,21 @@ import {
   X,
 } from 'lucide-react';
 import { generateAI } from '@/lib/aiClient';
-import { getNoteExtractedText, isImageFile, isPdfFile } from '@/lib/noteUtils';
+import { isImageFile, isPdfFile } from '@/lib/noteUtils';
+import { resolveNoteStudyText } from '@/lib/storage';
+import { recordExternalQuizProgress, updateActivityStats } from '@/lib/curriculumData';
+import { useAuth } from '@/hooks/useAuth';
 import StructuredAIResponse from '@/components/StructuredAIResponse';
-import { extractTextFromPDF } from '@/lib/pdfParser';
+import { extractTextFromPDFWithOCR } from '@/lib/pdfParser';
 import { extractTextFromImage } from '@/lib/tesseractParser';
 
 interface StudioNoteOption {
   id: string;
   title?: string;
   subject?: string;
+  url?: string;
+  fileName?: string;
+  fileType?: string;
   description?: string;
 }
 
@@ -50,6 +56,7 @@ interface PDFStudyStudioProps {
 type StudioMode = 'quiz' | 'summarize' | 'mock-exam';
 
 export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudyStudioProps) {
+  const { user } = useAuth();
   const [mode, setMode] = useState<StudioMode>('quiz');
   const [sourceType, setSourceType] = useState<'pdf' | 'library' | 'text'>('pdf');
   const [selectedNoteId, setSelectedNoteId] = useState<string>('');
@@ -58,6 +65,8 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
   const [extractedText, setExtractedText] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [statsSynced, setStatsSynced] = useState(false);
+  const examStatsRecordedRef = useRef(false);
 
   // Quiz state
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestion[]>([]);
@@ -106,7 +115,7 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
     try {
       let text = '';
       if (isPdfFile(file)) {
-        text = await extractTextFromPDF(file);
+        text = await extractTextFromPDFWithOCR(file);
       } else if (isImageFile(file)) {
         text = await extractTextFromImage(file);
       } else {
@@ -130,8 +139,9 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
     if (!note) return;
 
     setExtracting(true);
+    setError('');
     try {
-      const fullText = await getNoteExtractedText(note.id, note.description);
+      const fullText = await resolveNoteStudyText(note);
       const content = [
         `Title: ${note.title || ''}`,
         `Subject: ${note.subject || ''}`,
@@ -147,6 +157,8 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
 
   const resetOutputs = () => {
     setError('');
+    setStatsSynced(false);
+    examStatsRecordedRef.current = false;
     setQuizQuestions([]);
     setQuizIdx(0);
     setSelectedChoice(null);
@@ -180,6 +192,9 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
       } else if (mode === 'summarize') {
         const res = await generateAI({ type: 'summary', text: extractedText });
         setSummaryOutput(String(res));
+        if (user) {
+          void updateActivityStats(user.uid, 'notes').then(() => setStatsSynced(true));
+        }
       } else {
         const res = await generateAI({ type: 'mock-exam', text: extractedText });
         if (!Array.isArray(res) || res.length === 0) {
@@ -214,6 +229,25 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
     },
     { totalMarks: 0, earnedMarks: 0, correctCount: 0 }
   );
+
+  useEffect(() => {
+    if (!examSubmitted || examQuestions.length === 0 || examStatsRecordedRef.current || !user) return;
+    examStatsRecordedRef.current = true;
+    const selectedNote = notes.find((n) => n.id === selectedNoteId);
+    void recordExternalQuizProgress(
+      user.uid,
+      examScoreStats.correctCount,
+      examQuestions.length,
+      selectedNote?.subject
+    ).then(() => setStatsSynced(true));
+  }, [
+    examSubmitted,
+    examQuestions.length,
+    user,
+    notes,
+    selectedNoteId,
+    examScoreStats.correctCount,
+  ]);
 
   return (
     <section className="bg-white rounded-xl border border-[#E5E5DF] p-6 space-y-5">
@@ -527,6 +561,15 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
                               setCheckedAnswer(false);
                             } else {
                               setQuizDone(true);
+                              if (user) {
+                                const selectedNote = notes.find((n) => n.id === selectedNoteId);
+                                void recordExternalQuizProgress(
+                                  user.uid,
+                                  quizScore,
+                                  quizQuestions.length,
+                                  selectedNote?.subject
+                                ).then(() => setStatsSynced(true));
+                              }
                             }
                           }}
                           className="px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
@@ -636,7 +679,7 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
                           {examScoreStats.totalMarks > 0
                             ? Math.round((examScoreStats.earnedMarks / examScoreStats.totalMarks) * 100)
                             : 0}
-                          %
+                          %{statsSynced ? ' · Saved to Dashboard Stats' : ''}
                         </p>
                       </div>
                       <button

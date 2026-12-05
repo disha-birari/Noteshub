@@ -7,9 +7,15 @@ import Sidebar from '@/components/Sidebar';
 import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
-import { updateUnitProgress, resolveUserProfile } from '@/lib/curriculumData';
+import {
+  normalizeQuizScoreOutOf5,
+  recordExternalQuizProgress,
+  resolveUserProfile,
+  updateActivityStats,
+  updateUnitProgress,
+} from '@/lib/curriculumData';
 import { generateAI } from '@/lib/aiClient';
-import { getNoteExtractedText } from '@/lib/noteUtils';
+import { resolveNoteStudyText } from '@/lib/storage';
 import { useMounted } from '@/hooks/useMounted';
 import { 
   FileText, 
@@ -114,7 +120,13 @@ function WorkspaceContent() {
           if (docSnap.exists()) {
             const data = docSnap.data();
             setNoteInfo(data);
-            const fullText = await getNoteExtractedText(noteId, data.description);
+            const fullText = await resolveNoteStudyText({
+              id: noteId,
+              url: data.url as string | undefined,
+              fileName: data.fileName as string | undefined,
+              fileType: data.fileType as string | undefined,
+              description: data.description as string | undefined,
+            });
 
             const initialText = `Subject: ${data.subject || ''}
 Title: ${data.title || ''}
@@ -171,6 +183,8 @@ Description: ${fullText || 'Syllabus and study notes on ' + data.title + '.'}`;
       if (user && subjectId && unitId) {
         const { branch, semester } = await resolveUserProfile(user.uid);
         await updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'notes');
+      } else if (user) {
+        await updateActivityStats(user.uid, 'notes');
       }
     } catch (error: unknown) {
       console.error("Error generating summary:", error);
@@ -322,8 +336,16 @@ Description: ${fullText || 'Syllabus and study notes on ' + data.title + '.'}`;
     } else {
       setQuizFinished(true);
       if (user && subjectId && unitId) {
+        const scoreOutOf5 = normalizeQuizScoreOutOf5(quizScore, questions.length);
         void resolveUserProfile(user.uid).then(({ branch, semester }) =>
-          updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'quiz', quizScore)
+          updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'quiz', scoreOutOf5)
+        );
+      } else if (user) {
+        void recordExternalQuizProgress(
+          user.uid,
+          quizScore,
+          questions.length,
+          noteInfo?.subject || queryTopic || undefined
         );
       }
     }

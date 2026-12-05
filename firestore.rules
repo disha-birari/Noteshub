@@ -244,6 +244,11 @@ service cloud.firestore {
       match /noteVectorMeta/{noteId} {
         allow read, write: if isOwner(userId);
       }
+
+      // User AI Tutor Chat History Subcollection
+      match /aiChats/{chatId} {
+        allow read, write: if isOwner(userId);
+      }
     }
 
     // Admins Collection (managed exclusively via Console / Admin SDK)

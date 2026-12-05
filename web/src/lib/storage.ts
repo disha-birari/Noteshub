@@ -8,12 +8,14 @@ import {
   computeFileHash,
   computeImageVisualHash,
   computeTextHash,
+  getNoteExtractedText,
   isImageFile,
   isPdfFile,
   normalizeSubjectKey,
   validateNoteUploadInput,
 } from './noteUtils';
-import { computePDFVisualHash, extractTextFromPDF } from './pdfParser';
+import { computePDFVisualHash, extractTextFromPDF, extractTextFromPDFWithOCR } from './pdfParser';
+import { extractTextFromImage } from './tesseractParser';
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
@@ -97,6 +99,47 @@ export async function getSignedNoteUrl(noteId?: string, fallbackUrl?: string): P
   }
 
   throw new Error('Unable to obtain a signed URL for this note.');
+}
+
+/**
+ * Resolves full study text for a note: reads `noteContents/{noteId}` / legacy `description`,
+ * and if empty (e.g. scanned PDFs or image notes), fetches the signed URL and runs PDF/OCR extraction on demand.
+ */
+export async function resolveNoteStudyText(note: {
+  id: string;
+  url?: string;
+  fileName?: string;
+  fileType?: string;
+  description?: string;
+}): Promise<string> {
+  const storedText = (await getNoteExtractedText(note.id, note.description)).trim();
+  if (storedText.length >= 30) {
+    return storedText;
+  }
+
+  try {
+    const signedUrl = await getSignedNoteUrl(note.id, note.url);
+    const response = await fetch(signedUrl);
+    if (!response.ok) return storedText;
+
+    const blob = await response.blob();
+    const mime = note.fileType || blob.type || 'application/pdf';
+    const fallbackExt = mime.includes('png') ? 'png' : mime.includes('jpeg') || mime.includes('jpg') ? 'jpg' : 'pdf';
+    const file = new File([blob], note.fileName || `note_${note.id}.${fallbackExt}`, { type: mime });
+
+    if (isPdfFile(file)) {
+      const pdfText = (await extractTextFromPDFWithOCR(file)).trim();
+      return (pdfText || storedText).slice(0, 50000);
+    }
+    if (isImageFile(file)) {
+      const imgText = (await extractTextFromImage(file)).trim();
+      return (imgText || storedText).slice(0, 50000);
+    }
+  } catch (err) {
+    console.warn('On-demand signed-URL text extraction failed:', err);
+  }
+
+  return storedText;
 }
 
 /**

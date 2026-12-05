@@ -691,6 +691,71 @@ export const updateActivityStats = async (
 };
 
 /**
+ * Normalizes any quiz or mock-exam score to the 0..5 curriculum scale used on the Dashboard.
+ */
+export const normalizeQuizScoreOutOf5 = (correct: number, total: number): number => {
+  if (total <= 0) return 0;
+  return Math.min(5, Math.max(0, Math.round((correct / total) * 5)));
+};
+
+/**
+ * Records a quiz or mock-exam completion from Workspace or PDF Study Studio into `studyStats`
+ * and updates matching `curriculumProgress` subject mastery when a curriculum subject matches.
+ */
+export const recordExternalQuizProgress = async (
+  userId: string,
+  correct: number,
+  total: number,
+  subjectHint?: string
+): Promise<void> => {
+  const normalizedScore = normalizeQuizScoreOutOf5(correct, total);
+
+  try {
+    if (subjectHint?.trim()) {
+      const { branch, semester } = await resolveUserProfile(userId);
+      const docId = getCurriculumDocId(branch, semester);
+      let subjects = getCurriculumProgress(userId, branch, semester);
+
+      try {
+        const snap = await getDoc(doc(db, 'users', userId, 'curriculumProgress', docId));
+        if (snap.exists() && Array.isArray(snap.data()?.subjects) && snap.data().subjects.length > 0) {
+          subjects = normalizeSubjects(snap.data().subjects as Subject[]);
+        }
+      } catch {
+        // Use local fallback if Firestore read fails
+      }
+
+      const hintLower = subjectHint.trim().toLowerCase();
+      const matchedSubject = subjects.find((s) => {
+        const nameLower = s.name.toLowerCase();
+        return (
+          nameLower === hintLower ||
+          nameLower.includes(hintLower) ||
+          hintLower.includes(nameLower)
+        );
+      });
+
+      if (matchedSubject && matchedSubject.units.length > 0) {
+        await updateUnitProgress(
+          userId,
+          branch,
+          semester,
+          matchedSubject.id,
+          matchedSubject.units[0].id,
+          'quiz',
+          normalizedScore
+        );
+        return;
+      }
+    }
+
+    await updateActivityStats(userId, 'quiz');
+  } catch (err) {
+    console.error('Error recording external quiz progress:', err);
+  }
+};
+
+/**
  * Caches user profile locally for synchronous lookups while Firestore profile loads.
  */
 export const cacheUserProfile = (userId: string, branch: string, semester: string) => {

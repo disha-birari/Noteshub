@@ -7,13 +7,81 @@ import Sidebar from '@/components/Sidebar';
 import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { useAuth } from '@/hooks/useAuth';
 import { generateAI } from '@/lib/aiClient';
+import { db } from '@/lib/firebase';
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+
+interface ChatMessage {
+  role: string;
+  parts: string;
+}
+
+const MAX_PERSISTED_MESSAGES = 60;
 
 export default function AIPage() {
   const { user } = useAuth();
-  const [messages, setMessages] = useState<{ role: string; parts: string }[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    const cacheKey = `ai_tutor_chat_${user.uid}`;
+
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached) as ChatMessage[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setMessages(parsed);
+        }
+      }
+    } catch {
+      // Ignore invalid cache
+    }
+
+    getDoc(doc(db, 'users', user.uid, 'aiChats', 'default'))
+      .then((snap) => {
+        if (!active || !snap.exists()) return;
+        const data = snap.data() as { messages?: ChatMessage[] };
+        if (Array.isArray(data.messages)) {
+          setMessages(data.messages);
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify(data.messages));
+          } catch {
+            // Ignore storage quota errors
+          }
+        }
+      })
+      .catch((err) => console.warn('Could not load saved AI chat history:', err));
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const persistMessages = async (nextMessages: ChatMessage[]) => {
+    if (!user) return;
+    const trimmed = nextMessages.slice(-MAX_PERSISTED_MESSAGES);
+    try {
+      localStorage.setItem(`ai_tutor_chat_${user.uid}`, JSON.stringify(trimmed));
+    } catch {
+      // Ignore storage quota errors
+    }
+    try {
+      await setDoc(
+        doc(db, 'users', user.uid, 'aiChats', 'default'),
+        {
+          messages: trimmed,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      console.warn('Could not persist AI chat history:', err);
+    }
+  };
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -21,25 +89,50 @@ export default function AIPage() {
     }
   }, [messages]);
 
+  const handleClearChat = async () => {
+    setMessages([]);
+    if (!user) return;
+    try {
+      localStorage.removeItem(`ai_tutor_chat_${user.uid}`);
+      await setDoc(
+        doc(db, 'users', user.uid, 'aiChats', 'default'),
+        { messages: [], updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch (err) {
+      console.warn('Failed to clear persisted AI chat:', err);
+    }
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim() || loading) return;
+    const promptText = input.trim();
+    if (!promptText || loading) return;
 
-    const userMessage = { role: 'user', parts: input };
-    setMessages(prev => [...prev, userMessage]);
+    const userMessage: ChatMessage = { role: 'user', parts: promptText };
+    const updatedWithUser = [...messages, userMessage];
+    setMessages(updatedWithUser);
     setInput('');
     setLoading(true);
+    void persistMessages(updatedWithUser);
 
     try {
       const result = await generateAI({
         type: 'chat',
-        message: input,
-        history: messages.map(m => ({ role: m.role, text: m.parts }))
+        message: promptText,
+        history: messages.map((m) => ({ role: m.role, text: m.parts })),
       });
-      setMessages(prev => [...prev, { role: 'model', parts: String(result) }]);
+      const updatedWithModel = [...updatedWithUser, { role: 'model', parts: String(result) }];
+      setMessages(updatedWithModel);
+      void persistMessages(updatedWithModel);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Unable to reach AI provider.";
-      setMessages(prev => [...prev, { role: 'model', parts: `I'm sorry, I encountered an error: ${message}` }]);
+      const message = err instanceof Error ? err.message : 'Unable to reach AI provider.';
+      const updatedWithErr = [
+        ...updatedWithUser,
+        { role: 'model', parts: `I'm sorry, I encountered an error: ${message}` },
+      ];
+      setMessages(updatedWithErr);
+      void persistMessages(updatedWithErr);
     } finally {
       setLoading(false);
     }
@@ -63,7 +156,7 @@ export default function AIPage() {
           </div>
           <button
             type="button"
-            onClick={() => setMessages([])}
+            onClick={() => void handleClearChat()}
             className="px-3 py-1.5 rounded-lg border border-[#E5E5DF] bg-white text-xs font-medium text-[#575752] hover:text-[#BE123C] hover:border-[#FECDD3] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             title="Clear conversation"
           >
