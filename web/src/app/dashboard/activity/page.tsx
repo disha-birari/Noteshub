@@ -7,6 +7,7 @@ import Sidebar from '@/components/Sidebar';
 import { db } from '@/lib/firebase';
 import { doc, collection, query, orderBy, limit, onSnapshot } from 'firebase/firestore';
 import { subscribeCurriculumProgress, subscribeStudyStats, Subject } from '@/lib/curriculumData';
+import StudyAnalyticsCharts from '@/components/StudyAnalyticsCharts';
 import { Clock, Flame, Timer, Award, BookOpen, Loader2, CheckCircle2 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 
@@ -15,6 +16,9 @@ interface ActivityItem {
   type: string;
   mode?: string;
   durationMinutes?: number;
+  scoreOutOf5?: number;
+  percent?: number;
+  subject?: string;
   timestamp?: { seconds: number };
 }
 
@@ -65,7 +69,7 @@ export default function ActivityPage() {
     const q = query(
       collection(db, 'users', user.uid, 'activity'),
       orderBy('timestamp', 'desc'),
-      limit(30)
+      limit(60)
     );
 
     const unsubscribe = onSnapshot(
@@ -101,7 +105,7 @@ export default function ActivityPage() {
   }
 
   const totalFocusMinutes = activities.reduce(
-    (sum, item) => sum + (item.mode === 'study' ? item.durationMinutes || 0 : 0),
+    (sum, item) => sum + (item.type === 'focus_session' && item.mode === 'study' ? item.durationMinutes || 0 : 0),
     0
   );
   const completedModules = subjects.reduce(
@@ -160,6 +164,8 @@ export default function ActivityPage() {
             </div>
           </div>
         </section>
+
+        <StudyAnalyticsCharts activities={activities} subjects={subjects} />
 
         <section className="bg-white rounded-3xl border border-[#F1F5F9] shadow-sm p-6 lg:p-8">
           <div className="flex items-center justify-between mb-6">

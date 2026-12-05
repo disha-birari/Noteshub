@@ -6,7 +6,6 @@ import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
 import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { generateAI } from '@/lib/aiClient';
-import { openProtectedNote } from '@/lib/storage';
 import {
   CirclePin,
   CirclePinnedBar,
@@ -652,7 +651,7 @@ function CircleChatContent() {
                             </div>
                           </div>
                           <button
-                            onClick={() => void openProtectedNote(msg.noteId, msg.noteUrl)}
+                            onClick={() => router.push(`/dashboard/viewer?noteId=${msg.noteId}`)}
                             className="w-full h-10 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1 cursor-pointer transition-all"
                           >
                             View Note <ChevronRight size={14} />

@@ -1,5 +1,7 @@
 import { db } from './firebase';
 import {
+  addDoc,
+  collection,
   doc,
   getDoc,
   setDoc,
@@ -624,6 +626,17 @@ export const updateUnitProgress = async (
 
   await updateActivityStats(userId, activityType);
 
+  if (activityType === 'quiz' && quizScore !== undefined) {
+    const matchedName = updatedSubjects.find((s) => s.id === subjectId)?.name || 'Course Quiz';
+    void addDoc(collection(db, 'users', userId, 'activity'), {
+      type: 'quiz_result',
+      scoreOutOf5: Math.min(5, Math.max(0, quizScore)),
+      percent: Math.round((Math.min(5, Math.max(0, quizScore)) / 5) * 100),
+      subject: matchedName,
+      timestamp: serverTimestamp(),
+    }).catch(() => {});
+  }
+
   return updatedSubjects;
 };
 
@@ -750,6 +763,13 @@ export const recordExternalQuizProgress = async (
     }
 
     await updateActivityStats(userId, 'quiz');
+    void addDoc(collection(db, 'users', userId, 'activity'), {
+      type: 'quiz_result',
+      scoreOutOf5: normalizedScore,
+      percent: Math.round((normalizedScore / 5) * 100),
+      subject: subjectHint?.trim() || 'Study Studio Quiz',
+      timestamp: serverTimestamp(),
+    }).catch(() => {});
   } catch (err) {
     console.error('Error recording external quiz progress:', err);
   }

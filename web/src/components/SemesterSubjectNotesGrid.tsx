@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   BookOpen,
   Bookmark,
@@ -61,6 +62,7 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
   showCopyLink = false,
   emptyMessage = 'No notes found matching your filters.',
 }: SemesterSubjectNotesGridProps<T>) {
+  const router = useRouter();
   const [semesterFilter, setSemesterFilter] = useState<string>(initialSemester);
   const [branchFilter, setBranchFilter] = useState<string>(initialBranch.toLowerCase());
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
@@ -543,7 +545,7 @@ export default function SemesterSubjectNotesGrid<T extends GroupableNote & { upl
                                     type="button"
                                     onClick={() => {
                                       void incrementView(note.id);
-                                      void openProtectedNote(note.id, note.url);
+                                      router.push(`/dashboard/viewer?noteId=${note.id}`);
                                     }}
                                     className="h-9 px-3.5 bg-[#1E293B] hover:bg-black text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                                   >

@@ -10,7 +10,6 @@ import { Bookmark, ExternalLink, Trash2, Loader2, Search, X } from 'lucide-react
 import { pruneMissingNoteReferences, toggleBookmark } from '@/lib/engagement';
 import { useMounted } from '@/hooks/useMounted';
 import { matchesTokenInText } from '@/lib/noteUtils';
-import { openProtectedNote } from '@/lib/storage';
 
 interface SavedNoteItem {
   id: string;
@@ -145,7 +144,7 @@ export default function SavedNotesPage() {
                 <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                   <button
                     type="button"
-                    onClick={() => void openProtectedNote(note.id, note.url)}
+                    onClick={() => router.push(`/dashboard/viewer?noteId=${note.id}`)}
                     className="h-9 px-3.5 bg-[#141413] text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#272725] transition-colors cursor-pointer"
                   >
                     <ExternalLink size={14} /> Open Note

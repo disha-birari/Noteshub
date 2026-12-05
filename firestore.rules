@@ -249,6 +249,16 @@ service cloud.firestore {
       match /aiChats/{chatId} {
         allow read, write: if isOwner(userId);
       }
+
+      // User SM-2 Spaced Repetition Flashcard Decks
+      match /flashcardDecks/{deckId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // User Document-Linked Timestamped Voice Notes
+      match /noteVoiceNotes/{voiceNoteId} {
+        allow read, write: if isOwner(userId);
+      }
     }
 
     // Admins Collection (managed exclusively via Console / Admin SDK)

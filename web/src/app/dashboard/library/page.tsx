@@ -30,7 +30,12 @@ import {
   toggleBookmark,
 } from '@/lib/engagement';
 import { Subject, subscribeCurriculumProgress } from '@/lib/curriculumData';
-import { deleteNoteCompletely, openProtectedNote } from '@/lib/storage';
+import { deleteNoteCompletely } from '@/lib/storage';
+import {
+  getDeckDueStats,
+  SM2Deck,
+  subscribeUserFlashcardDecks,
+} from '@/lib/spacedRepetition';
 import { useMounted } from '@/hooks/useMounted';
 import { GroupableNote } from '@/lib/noteUtils';
 import { getLocalDaysRemaining, parseLocalDateString } from '@/lib/studyPlanUtils';
@@ -92,6 +97,7 @@ function LibraryContent() {
   const [loadingSaved, setLoadingSaved] = useState(true);
   const [likedItems, setLikedItems] = useState<EngagedNoteSnapshot[]>([]);
   const [downloadedItems, setDownloadedItems] = useState<EngagedNoteSnapshot[]>([]);
+  const [flashcardDecks, setFlashcardDecks] = useState<SM2Deck[]>([]);
   const [staleNoteIds, setStaleNoteIds] = useState<Set<string>>(new Set());
 
   const mounted = useMounted();
@@ -330,6 +336,10 @@ function LibraryContent() {
       setDownloadedItems(items);
     });
 
+    const unsubscribeDecks = subscribeUserFlashcardDecks(user.uid, (decks) => {
+      setFlashcardDecks(decks);
+    });
+
     return () => {
       unsubUser();
       if (unsubCurriculum) unsubCurriculum();
@@ -340,6 +350,7 @@ function LibraryContent() {
       unsubscribePlans();
       unsubscribeLiked();
       unsubscribeDownloaded();
+      unsubscribeDecks();
     };
   }, [user, mounted]);
 
@@ -367,7 +378,36 @@ function LibraryContent() {
     }
   };
 
-  const getRecallAlert = (bookmarkedAt: LibraryNote['bookmarkedAt']) => {
+  const deckByNoteId = useMemo(() => {
+    const map = new Map<string, SM2Deck>();
+    flashcardDecks.forEach((d) => {
+      map.set(d.noteId || d.id, d);
+    });
+    return map;
+  }, [flashcardDecks]);
+
+  const getRecallAlert = (noteId: string, bookmarkedAt: LibraryNote['bookmarkedAt']) => {
+    const sm2Deck = deckByNoteId.get(noteId);
+    if (sm2Deck && sm2Deck.cards.length > 0) {
+      const stats = getDeckDueStats(sm2Deck);
+      if (stats.dueNow > 0) {
+        return {
+          text: `SM-2 Review Due · ${stats.dueNow}/${stats.total} cards ready (${stats.masteredCount} mastered).`,
+          cta: 'Review Cards',
+          color:
+            'bg-[#FFF1F2] border-[#FECDD3] text-[#BE123C] font-medium text-xs py-2 px-3 border rounded-lg flex items-center justify-between gap-2 cursor-pointer',
+          actionPath: `/dashboard/viewer?noteId=${noteId}&tab=flashcards`,
+        };
+      }
+      return {
+        text: `SM-2 Scheduled · Next review in ${stats.nextDueInDays || 1} day(s) (${stats.masteredCount}/${stats.total} mastered).`,
+        cta: 'Open Deck',
+        color:
+          'bg-[#ECFDF5] border-[#BBF7D0] text-[#15803D] font-medium text-xs py-1.5 px-3 border rounded-lg w-fit',
+        actionPath: `/dashboard/viewer?noteId=${noteId}&tab=flashcards`,
+      };
+    }
+
     if (!bookmarkedAt) return null;
 
     const date =
@@ -379,21 +419,27 @@ function LibraryContent() {
 
     if (diffDays >= 7) {
       return {
-        text: `Active recall due · Bookmarked ${diffDays} days ago. Take a quick self-check quiz.`,
+        text: `Active recall due · Bookmarked ${diffDays} days ago. Start SM-2 flashcards.`,
+        cta: 'Start SM-2',
         color:
           'bg-[#FFF1F2] border-[#FECDD3] text-[#BE123C] font-medium text-xs py-2 px-3 border rounded-lg flex items-center justify-between gap-2 cursor-pointer',
+        actionPath: `/dashboard/viewer?noteId=${noteId}&tab=flashcards`,
       };
     } else if (diffDays >= 3) {
       return {
-        text: `Bookmarked ${diffDays} days ago · Ready for a 2-minute spaced-repetition quiz.`,
+        text: `Bookmarked ${diffDays} days ago · Ready for SM-2 spaced repetition.`,
+        cta: 'Start SM-2',
         color:
           'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309] font-medium text-xs py-2 px-3 border rounded-lg flex items-center justify-between gap-2 cursor-pointer',
+        actionPath: `/dashboard/viewer?noteId=${noteId}&tab=flashcards`,
       };
     }
     return {
-      text: `Recall scheduled · Practice quiz activates in ${3 - diffDays > 0 ? 3 - diffDays : 1} day(s).`,
+      text: `Recall scheduled · SM-2 prompt activates in ${3 - diffDays > 0 ? 3 - diffDays : 1} day(s).`,
+      cta: 'Preview',
       color:
         'bg-[#FBFBF9] border-[#E5E5DF] text-[#575752] font-medium text-xs py-1.5 px-3 border rounded-lg w-fit',
+      actionPath: `/dashboard/viewer?noteId=${noteId}&tab=flashcards`,
     };
   };
 
@@ -629,8 +675,8 @@ function LibraryContent() {
                   </div>
                 ) : visibleSavedNotes.length > 0 ? (
                   visibleSavedNotes.map((note) => {
-                    const alertData = getRecallAlert(note.bookmarkedAt);
-                    const isTimeAlert = alertData && !alertData.color.includes('indigo');
+                    const alertData = getRecallAlert(note.id, note.bookmarkedAt);
+                    const isDueAlert = alertData && alertData.color.includes('cursor-pointer');
                     return (
                       <motion.div
                         layout
@@ -660,7 +706,7 @@ function LibraryContent() {
 
                           <div className="flex items-center gap-2 self-end sm:self-center">
                             <button
-                              onClick={() => void openProtectedNote(note.id, note.url)}
+                              onClick={() => router.push(`/dashboard/viewer?noteId=${note.id}`)}
                               className="h-10 px-4 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-xl flex items-center gap-1.5 transition-all shadow-sm cursor-pointer"
                             >
                               <ExternalLink size={14} /> View Note
@@ -677,14 +723,14 @@ function LibraryContent() {
 
                         {alertData && (
                           <div className="pt-2 border-t border-slate-50 flex items-center">
-                            {isTimeAlert ? (
+                            {isDueAlert ? (
                               <div
-                                onClick={() => router.push(`/dashboard/ai-tools/workspace?tab=quiz&noteId=${note.id}`)}
+                                onClick={() => router.push(alertData.actionPath)}
                                 className={alertData.color}
                               >
                                 <span>{alertData.text}</span>
                                 <span className="flex items-center gap-0.5 bg-white/40 px-2 py-1 rounded-lg uppercase text-[8px] font-black tracking-widest shrink-0">
-                                  Take Quiz <ChevronRight size={10} />
+                                  {alertData.cta} <ChevronRight size={10} />
                                 </span>
                               </div>
                             ) : (

@@ -32,10 +32,11 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import Sidebar from '@/components/Sidebar';
+import StudyAnalyticsCharts, { AnalyticsActivityRecord } from '@/components/StudyAnalyticsCharts';
 import UploadNoteModal from '@/components/UploadNoteModal';
 import SemesterSubjectNotesGrid from '@/components/SemesterSubjectNotesGrid';
 import { db } from '@/lib/firebase';
-import { doc, collection, query, where, onSnapshot } from 'firebase/firestore';
+import { doc, collection, query, where, orderBy, limit, onSnapshot } from 'firebase/firestore';
 import { incrementView, subscribeLikedNotes, toggleLike, toggleBookmark } from '@/lib/engagement';
 import {
   matchesStructuredNoteSearch,
@@ -104,6 +105,7 @@ export default function DashboardPage() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [focusMinutes14d, setFocusMinutes14d] = useState(0);
   const [focusSessions14d, setFocusSessions14d] = useState(0);
+  const [recentActivities, setRecentActivities] = useState<AnalyticsActivityRecord[]>([]);
   const [generatingRecovery, setGeneratingRecovery] = useState(false);
   const [expandedSubject, setExpandedSubject] = useState<string | null>(null);
   const [newSubjectName, setNewSubjectName] = useState('');
@@ -137,25 +139,25 @@ export default function DashboardPage() {
 
     const focusQ = query(
       collection(db, 'users', user.uid, 'activity'),
-      where('type', '==', 'focus_session')
+      orderBy('timestamp', 'desc'),
+      limit(60)
     );
     const unsubFocus = onSnapshot(focusQ, (snap) => {
       const cutoff = Date.now() - 14 * 24 * 60 * 60 * 1000;
       let totalMins = 0;
       let count = 0;
+      const items: AnalyticsActivityRecord[] = [];
       snap.docs.forEach((d) => {
-        const data = d.data() as {
-          mode?: string;
-          durationMinutes?: number;
-          timestamp?: { seconds?: number };
-        };
-        if ((data.mode || 'study') !== 'study') return;
+        const data = d.data() as Omit<AnalyticsActivityRecord, 'id'>;
+        items.push({ id: d.id, ...data });
+        if (data.type !== 'focus_session' || (data.mode || 'study') !== 'study') return;
         const tsMs = data.timestamp?.seconds ? data.timestamp.seconds * 1000 : Date.now();
         if (tsMs >= cutoff) {
           totalMins += Number(data.durationMinutes || 25);
           count += 1;
         }
       });
+      setRecentActivities(items);
       setFocusMinutes14d(totalMins);
       setFocusSessions14d(count);
     });
@@ -518,6 +520,9 @@ export default function DashboardPage() {
             </button>
           </div>
         </section>
+
+        {/* Persistent Study Analytics (Weekly Hours, Subject Mastery Radar, Quiz Trend) */}
+        <StudyAnalyticsCharts activities={recentActivities} subjects={subjects} />
 
         {/* Sub-View Switcher */}
         <div className="flex flex-wrap justify-between items-center gap-3 border-b border-[#E5E5DF] pb-3">

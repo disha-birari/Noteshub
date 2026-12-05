@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { db } from '@/lib/firebase';
 import {
   collection,
@@ -9,7 +10,6 @@ import {
   serverTimestamp,
   setDoc,
 } from 'firebase/firestore';
-import { openProtectedNote } from '@/lib/storage';
 import { playSynthChime } from '@/lib/ambientAudio';
 import { toast } from 'sonner';
 import {
@@ -317,6 +317,7 @@ export function CirclePinnedBar({
   onUnpin: (pinId: string) => void;
   onOpenNewAnnouncement: () => void;
 }) {
+  const router = useRouter();
   const [expanded, setExpanded] = useState(false);
 
   if (pins.length === 0) return null;
@@ -371,7 +372,7 @@ export function CirclePinnedBar({
                 {pin.noteId && (
                   <button
                     type="button"
-                    onClick={() => void openProtectedNote(pin.noteId, pin.noteUrl)}
+                    onClick={() => router.push(`/dashboard/viewer?noteId=${pin.noteId}`)}
                     className="px-2 py-1 rounded bg-[#141413] text-white text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                   >
                     Open <ExternalLink size={10} />

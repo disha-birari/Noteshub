@@ -15,6 +15,12 @@ import {
   updateUnitProgress,
 } from '@/lib/curriculumData';
 import { generateAI } from '@/lib/aiClient';
+import {
+  createSM2Card,
+  saveDeckCardReview,
+  SM2Card,
+  upsertSM2CardsInDeck,
+} from '@/lib/spacedRepetition';
 import { toast } from 'sonner';
 import { resolveNoteStudyText } from '@/lib/storage';
 import { useMounted } from '@/hooks/useMounted';
@@ -91,6 +97,7 @@ function WorkspaceContent() {
   const [isCardFlipped, setIsCardFlipped] = useState(false);
   const [masteredIds, setMasteredIds] = useState<number[]>([]);
   const [reviewIds, setReviewIds] = useState<number[]>([]);
+  const [sm2Cards, setSm2Cards] = useState<SM2Card[]>([]);
 
   // Tab 3: Quiz States
   const [generatingQuiz, setGeneratingQuiz] = useState(false);
@@ -222,6 +229,23 @@ Description: ${fullText || 'Syllabus and study notes on ' + data.title + '.'}`;
       });
       if (Array.isArray(cards)) {
         setFlashcards(cards);
+        if (user) {
+          const deckId = noteId || subjectId || 'workspace_deck';
+          const created = (cards as Array<{ front: string; back: string }>).map((c, idx) =>
+            createSM2Card(c.front, c.back, undefined, `${deckId}_${idx}_${c.front.slice(0, 12).replace(/\W+/g, '')}`)
+          );
+          setSm2Cards(created);
+          void upsertSM2CardsInDeck(
+            user.uid,
+            deckId,
+            {
+              title: noteInfo?.title || queryTopic || 'Study Flashcards',
+              subject: noteInfo?.subject || queryTopic || 'General',
+              ...(noteId ? { noteId } : {}),
+            },
+            created
+          );
+        }
       } else {
         throw new Error("Invalid format returned by AI.");
       }
@@ -256,10 +280,19 @@ Description: ${fullText || 'Syllabus and study notes on ' + data.title + '.'}`;
     if (!masteredIds.includes(idx)) {
       setMasteredIds(prev => [...prev, idx]);
     }
-    if (user && subjectId && unitId) {
-      void resolveUserProfile(user.uid).then(({ branch, semester }) =>
-        updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'flashcards')
-      );
+    if (user) {
+      const deckId = noteId || subjectId || 'workspace_deck';
+      const card = sm2Cards[idx];
+      if (card) {
+        void saveDeckCardReview(user.uid, deckId, card.id, 5);
+      }
+      if (subjectId && unitId) {
+        void resolveUserProfile(user.uid).then(({ branch, semester }) =>
+          updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'flashcards')
+        );
+      } else {
+        void updateActivityStats(user.uid, 'flashcards');
+      }
     }
     handleNextCard();
   };
@@ -269,10 +302,19 @@ Description: ${fullText || 'Syllabus and study notes on ' + data.title + '.'}`;
     if (!reviewIds.includes(idx)) {
       setReviewIds(prev => [...prev, idx]);
     }
-    if (user && subjectId && unitId) {
-      void resolveUserProfile(user.uid).then(({ branch, semester }) =>
-        updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'flashcards')
-      );
+    if (user) {
+      const deckId = noteId || subjectId || 'workspace_deck';
+      const card = sm2Cards[idx];
+      if (card) {
+        void saveDeckCardReview(user.uid, deckId, card.id, 2);
+      }
+      if (subjectId && unitId) {
+        void resolveUserProfile(user.uid).then(({ branch, semester }) =>
+          updateUnitProgress(user.uid, branch, semester, subjectId, unitId, 'flashcards')
+        );
+      } else {
+        void updateActivityStats(user.uid, 'flashcards');
+      }
     }
     handleNextCard();
   };
