@@ -9,6 +9,7 @@ import { db } from '@/lib/firebase';
 import { doc, setDoc, deleteDoc, collection, onSnapshot, query } from 'firebase/firestore';
 import { generateAI } from '@/lib/aiClient';
 import { getLocalDaysRemaining, sanitizePlanDocId } from '@/lib/studyPlanUtils';
+import { toast } from 'sonner';
 import { 
   CalendarRange, 
   Sparkles, 
@@ -42,6 +43,45 @@ interface StudyPlan {
   plan: PlanDay[];
   progress: string[];
   updatedAt: string;
+}
+
+function normalizePlanDays(rawPlan: unknown): PlanDay[] {
+  if (!Array.isArray(rawPlan)) return [];
+  return rawPlan
+    .map((item, idx) => {
+      const d = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      const rawTasks = d.tasks;
+      const tasks = Array.isArray(rawTasks)
+        ? rawTasks.map((t) => String(t ?? '').trim()).filter(Boolean)
+        : typeof rawTasks === 'string' && rawTasks.trim()
+        ? [rawTasks.trim()]
+        : [];
+      const dayNum = Number(d.day);
+      const title = String(d.title ?? d.topic ?? `Day ${idx + 1}`).trim() || `Day ${idx + 1}`;
+      return {
+        day: Number.isFinite(dayNum) && dayNum > 0 ? dayNum : idx + 1,
+        title,
+        tasks,
+      };
+    })
+    .filter((d) => d.title.length > 0 || d.tasks.length > 0);
+}
+
+function normalizeStudyPlan(id: string, rawData: unknown): StudyPlan {
+  const data = (rawData && typeof rawData === 'object' ? rawData : {}) as Record<string, unknown>;
+  const subjectRaw = data.subject ?? data.subjectName ?? 'Untitled Roadmap';
+  const progressRaw = Array.isArray(data.progress) ? data.progress.map((p) => String(p)) : [];
+  return {
+    id,
+    subject: String(subjectRaw || 'Untitled Roadmap'),
+    examDate: typeof data.examDate === 'string' ? data.examDate : '',
+    daysRemaining: typeof data.daysRemaining === 'number' ? data.daysRemaining : 0,
+    branch: typeof data.branch === 'string' ? data.branch : 'cse',
+    semester: typeof data.semester === 'string' ? data.semester : '1',
+    plan: normalizePlanDays(data.plan),
+    progress: progressRaw,
+    updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
+  };
 }
 
 function formatPlanCountdown(plan: StudyPlan): { label: string; isExpired: boolean } {
@@ -80,8 +120,8 @@ export default function PlannerPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
   const [savedPlans, setSavedPlans] = useState<StudyPlan[]>([]);
-  const [activePlan, setActivePlan] = useState<StudyPlan | null>(null);
-  const [checkedTasks, setCheckedTasks] = useState<string[]>([]); // "day-idx" values
+  const [activePlanId, setActivePlanId] = useState<string | null>(null);
+  const [optimisticProgress, setOptimisticProgress] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
     if (mounted && !loading && !user) {
@@ -111,7 +151,7 @@ export default function PlannerPage() {
     const q = query(collection(db, 'users', user.uid, 'studyPlans'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const plans = snapshot.docs
-        .map(docSnap => ({ id: docSnap.id, ...(docSnap.data() as Omit<StudyPlan, 'id'>) }))
+        .map((docSnap) => normalizeStudyPlan(docSnap.id, docSnap.data()))
         .sort((a, b) => {
           const da = a.examDate || '';
           const dbDate = b.examDate || '';
@@ -122,19 +162,10 @@ export default function PlannerPage() {
           });
         });
       setSavedPlans(plans);
-      if (plans.length > 0) {
-        setActivePlan(prev => {
-          const matched = prev ? plans.find(p => p.id === prev.id) : null;
-          const target = matched || plans[0];
-          setCheckedTasks(target.progress || []);
-          return target;
-        });
-      } else {
-        setActivePlan(null);
-        setCheckedTasks([]);
-      }
+      setActivePlanId((prev) => (prev && plans.some((p) => p.id === prev) ? prev : plans[0]?.id ?? null));
     }, (error) => {
       console.error("Error loading plans:", error);
+      toast.error('Could not load study plans.');
     });
 
     return () => {
@@ -143,11 +174,16 @@ export default function PlannerPage() {
     };
   }, [user, mounted]);
 
+  const activePlan = savedPlans.find((p) => p.id === activePlanId) || savedPlans[0] || null;
+  const checkedTasks = activePlan
+    ? (optimisticProgress[activePlan.id] ?? activePlan.progress ?? [])
+    : [];
+
   const matchingExistingPlan = subject.trim()
     ? savedPlans.find(
         (p) =>
           p.id === sanitizePlanDocId(subject) ||
-          p.subject.trim().toLowerCase() === subject.trim().toLowerCase()
+          (p.subject || '').trim().toLowerCase() === subject.trim().toLowerCase()
       ) || null
     : null;
 
@@ -178,7 +214,8 @@ export default function PlannerPage() {
         semester: userData?.semester || '1',
       });
 
-      if (Array.isArray(generatedPlan)) {
+      const normalizedDays = normalizePlanDays(generatedPlan);
+      if (normalizedDays.length > 0) {
         const baseId = sanitizePlanDocId(cleanSubject);
         const planId =
           mode === 'replace' && existingPlan
@@ -195,22 +232,32 @@ export default function PlannerPage() {
           daysRemaining,
           branch: userData?.branch || 'cse',
           semester: userData?.semester || '1',
-          plan: generatedPlan as PlanDay[],
+          plan: normalizedDays,
           progress: [],
           updatedAt: new Date().toISOString(),
         };
 
         await setDoc(planDocRef, planPayload);
-        setActivePlan(planPayload);
-        setCheckedTasks([]);
+        setActivePlanId(planId);
+        setOptimisticProgress((prev) => {
+          const next = { ...prev };
+          delete next[planId];
+          return next;
+        });
         setSubject('');
         setExamDate('');
+        toast.success(`Study roadmap for "${cleanSubject}" created!`);
       } else {
-        throw new Error('Invalid plan array returned.');
+        throw new Error('AI did not return a valid day-by-day study schedule.');
       }
     } catch (err) {
       console.error('Error creating plan:', err);
-      setFormError('Failed to generate plan. Please verify your exam date and try again.');
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to generate plan. Please verify your exam date and try again.';
+      setFormError(message);
+      toast.error(message);
     } finally {
       setGenerating(false);
     }
@@ -248,9 +295,11 @@ export default function PlannerPage() {
       if (pendingConflictPlan?.id === planId) {
         setPendingConflictPlan(null);
       }
+      toast.success('Study roadmap deleted.');
     } catch (err) {
       console.error('Error deleting plan:', err);
       setFormError('Could not delete roadmap. Please try again.');
+      toast.error('Could not delete roadmap.');
     } finally {
       setDeletingPlanId(null);
     }
@@ -259,30 +308,36 @@ export default function PlannerPage() {
   const handleToggleTask = async (dayKey: string) => {
     if (!user || !activePlan) return;
 
-    let updatedTasks = [...checkedTasks];
-    if (updatedTasks.includes(dayKey)) {
-      updatedTasks = updatedTasks.filter(k => k !== dayKey);
-    } else {
-      updatedTasks.push(dayKey);
-    }
+    const planId = activePlan.id || sanitizePlanDocId(activePlan.subject);
+    const current = optimisticProgress[planId] ?? activePlan.progress ?? [];
+    const updatedTasks = current.includes(dayKey)
+      ? current.filter((k) => k !== dayKey)
+      : [...current, dayKey];
 
-    setCheckedTasks(updatedTasks);
+    setOptimisticProgress((prev) => ({ ...prev, [planId]: updatedTasks }));
 
     // Save to Firestore
     try {
-      const planId = activePlan.id || sanitizePlanDocId(activePlan.subject);
       const planDocRef = doc(db, 'users', user.uid, 'studyPlans', planId);
-      await setDoc(planDocRef, {
-        progress: updatedTasks
-      }, { merge: true });
+      await setDoc(planDocRef, { progress: updatedTasks }, { merge: true });
+      setOptimisticProgress((prev) => {
+        const next = { ...prev };
+        delete next[planId];
+        return next;
+      });
     } catch (err) {
       console.error("Error updating progress:", err);
+      setOptimisticProgress((prev) => {
+        const next = { ...prev };
+        delete next[planId];
+        return next;
+      });
+      toast.error('Could not save task progress.');
     }
   };
 
   const selectPlan = (plan: StudyPlan) => {
-    setActivePlan(plan);
-    setCheckedTasks(plan.progress || []);
+    setActivePlanId(plan.id);
   };
 
   // Helper stats

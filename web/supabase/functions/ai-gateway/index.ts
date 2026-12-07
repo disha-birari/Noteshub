@@ -510,7 +510,7 @@ async function generateMultiProvider(config: AIRequestConfig, referer: string): 
           providerName: 'Groq',
           prompt: config.prompt,
           systemPrompt: config.systemPrompt,
-          jsonMode: config.jsonMode,
+          jsonMode: config.jsonMode && !config.expectArray,
           history: config.history,
         }),
     },
