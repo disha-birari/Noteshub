@@ -6,7 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "k6:smoke": "k6 run -e PROFILE=smoke k6/web-routes.test.js",
+    "k6:load": "k6 run -e PROFILE=load k6/web-routes.test.js",
+    "k6:stress": "k6 run -e PROFILE=stress k6/web-routes.test.js",
+    "k6:edge": "k6 run k6/edge-functions.test.js",
+    "k6:all": "k6 run k6/full-suite.test.js"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",
