@@ -195,6 +195,11 @@ service cloud.firestore {
         allow read, write: if isOwner(userId);
       }
 
+      // User Multi-Exam Timetables Subcollection
+      match /examTimetables/{timetableId} {
+        allow read, write: if isOwner(userId);
+      }
+
       // User Exam Blueprints Subcollection
       match /blueprints/{blueprintId} {
         allow read, write: if isOwner(userId);

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
+import ExamTimetableBuilder from '@/components/ExamTimetableBuilder';
 import { useAuth } from '@/hooks/useAuth';
 import { useMounted } from '@/hooks/useMounted';
 import { db } from '@/lib/firebase';
@@ -122,6 +123,7 @@ export default function PlannerPage() {
   const [savedPlans, setSavedPlans] = useState<StudyPlan[]>([]);
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
   const [optimisticProgress, setOptimisticProgress] = useState<Record<string, string[]>>({});
+  const [plannerMode, setPlannerMode] = useState<'exam-mode' | 'single-subject'>('exam-mode');
 
   useEffect(() => {
     if (mounted && !loading && !user) {
@@ -366,13 +368,45 @@ export default function PlannerPage() {
               Exam Scheduling
             </span>
             <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">Study Planner</h1>
-            <p className="text-sm text-[#575752]">Syllabus-aligned revision roadmaps synced with Voice Assistant deadlines.</p>
+            <p className="text-sm text-[#575752]">
+              Personalized multi-exam timetables weighted by readiness &amp; numerical load, plus single-subject roadmaps.
+            </p>
           </div>
-          <div className="px-3 py-1.5 bg-white border border-[#E5E5DF] rounded-lg text-xs font-mono text-[#575752]">
-            {savedPlans.length} Active {savedPlans.length === 1 ? 'Roadmap' : 'Roadmaps'}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-[#E5E5DF] bg-white p-1">
+              <button
+                type="button"
+                onClick={() => setPlannerMode('exam-mode')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  plannerMode === 'exam-mode'
+                    ? 'bg-[#141413] text-white'
+                    : 'text-[#575752] hover:text-[#141413]'
+                }`}
+              >
+                Exam Mode Timetable
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlannerMode('single-subject')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  plannerMode === 'single-subject'
+                    ? 'bg-[#141413] text-white'
+                    : 'text-[#575752] hover:text-[#141413]'
+                }`}
+              >
+                Single Subject ({savedPlans.length})
+              </button>
+            </div>
           </div>
         </header>
 
+        {plannerMode === 'exam-mode' ? (
+          <ExamTimetableBuilder
+            userId={user.uid}
+            branch={(userData?.branch || 'cse').toLowerCase()}
+            semester={String(userData?.semester || '1')}
+          />
+        ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
           
           {/* Left panel: Plan Creator & Saved list */}
@@ -736,6 +770,7 @@ export default function PlannerPage() {
           </div>
 
         </div>
+        )}
 
       </main>
     </div>
