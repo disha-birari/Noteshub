@@ -6,6 +6,8 @@ import { db } from '@/lib/firebase';
 import {
   collection,
   doc,
+  getDocs,
+  limit,
   onSnapshot,
   query,
   setDoc,
@@ -33,6 +35,7 @@ import { getLocalDaysRemaining } from '@/lib/studyPlanUtils';
 import { toast } from 'sonner';
 import {
   AlertTriangle,
+  BookOpen,
   Calendar,
   Check,
   Clock,
@@ -73,6 +76,7 @@ export default function ExamTimetableBuilder({
   const [constraints, setConstraints] = useState<TimetableConstraints>(DEFAULT_CONSTRAINTS);
   const [savedTimetable, setSavedTimetable] = useState<MasterExamTimetable | null>(null);
   const [saving, setSaving] = useState(false);
+  const [publishedNotes, setPublishedNotes] = useState<{ id: string; subject: string; title: string }[]>([]);
 
   // Quick add custom subject state
   const [customName, setCustomName] = useState('');
@@ -131,6 +135,23 @@ export default function ExamTimetableBuilder({
         console.error('Failed to load exam timetable:', err);
       }
     );
+
+    void getDocs(
+      query(collection(db, 'notes'), where('status', '==', 'published'), limit(100))
+    )
+      .then((snap) => {
+        setPublishedNotes(
+          snap.docs.map((d) => {
+            const data = d.data() as { subject?: string; title?: string };
+            return {
+              id: d.id,
+              subject: (data.subject || '').toLowerCase(),
+              title: (data.title || '').toLowerCase(),
+            };
+          })
+        );
+      })
+      .catch(() => {});
 
     return () => {
       unsubCurriculum();
@@ -680,14 +701,35 @@ export default function ExamTimetableBuilder({
                             </div>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => router.push('/dashboard/focus')}
-                            className="px-2.5 py-1.5 rounded-lg bg-[#F6F6F3] hover:bg-[#ECECE6] text-[#141413] text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
-                            title="Open Focus Space Pomodoro timer"
-                          >
-                            <Timer size={12} /> Focus
-                          </button>
+                          <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetSub = block.subjectName.toLowerCase();
+                                const matched = publishedNotes.find(
+                                  (n) =>
+                                    n.subject.includes(targetSub) ||
+                                    targetSub.includes(n.subject) ||
+                                    n.title.includes(targetSub)
+                                );
+                                router.push(
+                                  matched ? `/dashboard/viewer?noteId=${matched.id}` : '/dashboard/ai'
+                                );
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                              title="Open matching notes in Viewer + AI Tutor"
+                            >
+                              <BookOpen size={12} /> Notes
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => router.push('/dashboard/focus')}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#F6F6F3] hover:bg-[#ECECE6] text-[#141413] text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                              title="Start Pomodoro for this block in Focus Space"
+                            >
+                              <Timer size={12} /> Focus
+                            </button>
+                          </div>
                         </div>
                       );
                     })}

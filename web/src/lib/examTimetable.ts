@@ -182,12 +182,12 @@ function buildBlockTask(
   }
 
   if (paper.nature === 'numerical') {
-    return `Solve 8-10 numericals / derivations on ${unitHint} and verify formula sheet.`;
+    return `Solve 8-10 numericals / PYQ problems on ${unitHint} + formula sheet check.`;
   }
   if (paper.nature === 'hybrid') {
-    return `Revise ${unitHint}: 50% concept notes + 50% diagram/problem practice & 5-mark PYQs.`;
+    return `Revise ${unitHint}: 50% concept notes + 50% diagram/problem practice & 5-mark PYQ.`;
   }
-  return `Active recall on ${unitHint}: condense notes, review flashcards & outline 2 exam answers.`;
+  return `Revise summary on ${unitHint} + 15 SM-2 flashcards + 1 timed 5-mark answer.`;
 }
 
 /**
@@ -321,8 +321,9 @@ export function buildPersonalizedExamTimetable(
               Math.round((targetDate.getTime() - curDate.getTime()) / (1000 * 60 * 60 * 24))
             );
             const natureMultiplier = NATURE_WEIGHT[p.nature];
-            const riskMultiplier = 1 + Math.max(0, 100 - p.readinessPercent) / 100;
-            const urgency = 10 / Math.pow(daysAway, 0.75);
+            const riskBuffer = p.riskLevel === 'At Risk' ? 1.3 : p.riskLevel === 'Moderate Risk' ? 1.1 : 1.0;
+            const riskMultiplier = (1 + Math.max(0, 100 - p.readinessPercent) / 100) * riskBuffer;
+            const urgency = Math.exp(-0.18 * (daysAway - 1)) * 10;
             const studiedSoFar = cumulativeHoursByPaper.get(p.id) || 0;
             const fairnessBoost = 1 / (1 + studiedSoFar * 0.12);
             return {
