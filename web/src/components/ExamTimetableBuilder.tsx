@@ -23,6 +23,7 @@ import {
   ExamSlot,
   MasterExamTimetable,
   NATURE_LABEL,
+  NATURE_WEIGHT,
   SessionStyle,
   SubjectNature,
   SubjectsPerDay,
@@ -59,6 +60,7 @@ const DEFAULT_CONSTRAINTS: TimetableConstraints = {
   weekdayHours: 4,
   weekendHours: 8,
   sessionStyle: 'morning-heavy',
+  mvpMode: false,
 };
 
 export default function ExamTimetableBuilder({
@@ -536,6 +538,25 @@ export default function ExamTimetableBuilder({
             </select>
           </div>
 
+          <label className="flex items-start gap-2.5 p-3 rounded-xl border border-[#E5E5DF] bg-[#FBFBF9] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(constraints.mvpMode)}
+              onChange={(e) =>
+                setConstraints({ ...constraints, mvpMode: e.target.checked })
+              }
+              className="mt-0.5 accent-[#141413] cursor-pointer"
+            />
+            <div className="min-w-0">
+              <span className="text-xs font-bold text-[#141413] block">
+                Minimum Viable Pass (80/20 Crunch Mode)
+              </span>
+              <span className="text-[11px] text-[#575752] leading-snug block">
+                When &lt;3 days remain, focuses strictly on top 20% High-Yield PYQs covering 80% marks.
+              </span>
+            </div>
+          </label>
+
           <div className="flex flex-col sm:flex-row gap-2 pt-1">
             <button
               type="button"
@@ -552,9 +573,9 @@ export default function ExamTimetableBuilder({
                 disabled={saving}
                 onClick={() => void handleGenerateTimetable(true)}
                 className="h-10 px-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold rounded-lg text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                title="Behind schedule? Recalculate remaining days from today"
+                title="Missed 1-2 days? Recalculates remaining days from today while preserving checked tasks"
               >
-                <AlertTriangle size={13} /> Rebalance Today
+                <AlertTriangle size={13} /> Behind Schedule? Rebalance Now
               </button>
             )}
           </div>
@@ -581,31 +602,88 @@ export default function ExamTimetableBuilder({
                 </span>
               </div>
 
-              {/* Per-Paper Allocated Hours */}
+              {/* Per-Paper Allocated Hours & Calming Status */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {paperHoursSummary.map(({ paper, hours, daysLeft }) => (
-                  <div
-                    key={paper.id}
-                    className="p-2.5 rounded-xl bg-[#FBFBF9] border border-[#E5E5DF] flex items-center justify-between gap-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#141413] truncate">{paper.name}</p>
-                      <p className="text-[10px] text-[#575752]">
-                        {NATURE_LABEL[paper.nature]} ·{' '}
-                        {daysLeft === null
-                          ? paper.examDate
-                          : daysLeft === 0
-                          ? 'Exam Today'
-                          : daysLeft === 1
-                          ? 'Exam Tomorrow'
-                          : `${daysLeft}d left`}
-                      </p>
+                {paperHoursSummary.map(({ paper, hours, daysLeft }) => {
+                  const targetHours = Math.round(
+                    NATURE_WEIGHT[paper.nature] * (1 + (100 - paper.readinessPercent) / 100) * 5
+                  );
+                  const needsExtra = hours < targetHours;
+                  return (
+                    <div
+                      key={paper.id}
+                      className="p-2.5 rounded-xl bg-[#FBFBF9] border border-[#E5E5DF] flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#141413] truncate">{paper.name}</p>
+                        <p className="text-[10px] text-[#575752]">
+                          {NATURE_LABEL[paper.nature]} ·{' '}
+                          {daysLeft === null
+                            ? paper.examDate
+                            : daysLeft === 0
+                            ? 'Exam Today'
+                            : daysLeft === 1
+                            ? 'Exam Tomorrow'
+                            : `${daysLeft}d left`}
+                        </p>
+                      </div>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span className="px-2 py-0.5 rounded-md bg-white border border-[#E5E5DF] text-xs font-bold text-[#1D4ED8]">
+                          {hours}h
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                            needsExtra
+                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          }`}
+                        >
+                          {needsExtra ? 'Needs +1 hr/day' : 'On Track'}
+                        </span>
+                      </div>
                     </div>
-                    <span className="px-2 py-1 rounded-lg bg-white border border-[#E5E5DF] text-xs font-bold text-[#1D4ED8] shrink-0">
-                      {hours}h
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
+              </div>
+
+              {/* Exam Readiness Heatmap Calendar */}
+              <div className="pt-2 border-t border-[#F0F0EA] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-[#141413]">
+                    Exam Readiness Heatmap
+                  </span>
+                  <span className="text-[10px] text-[#8A8A83]">
+                    Color intensity = daily study load
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                  {savedTimetable.days.slice(0, 21).map((day) => {
+                    const hasExam = day.examsToday.length > 0;
+                    const intensityClass = hasExam
+                      ? 'bg-rose-50 border-rose-300 text-rose-800'
+                      : day.totalHours >= 7
+                      ? 'bg-indigo-600 border-indigo-700 text-white'
+                      : day.totalHours >= 4
+                      ? 'bg-indigo-100 border-indigo-200 text-indigo-900'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-900';
+                    return (
+                      <div
+                        key={`heat_${day.date}`}
+                        title={`${day.date}: ${day.totalHours}h — ${day.blocks
+                          .map((b) => `${b.subjectName} (${b.hours}h)`)
+                          .join(', ')}`}
+                        className={`p-1.5 rounded-lg border text-center ${intensityClass}`}
+                      >
+                        <div className="text-[9px] font-mono opacity-80">
+                          {day.date.slice(5)}
+                        </div>
+                        <div className="text-[11px] font-bold">
+                          {hasExam ? 'EXAM' : `${day.totalHours}h`}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -689,6 +767,11 @@ export default function ExamTimetableBuilder({
                                 {block.isNightBeforeLock && (
                                   <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
                                     Night-Before Lock
+                                  </span>
+                                )}
+                                {block.isMvpMode && (
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                                    80/20 MVP
                                   </span>
                                 )}
                               </div>

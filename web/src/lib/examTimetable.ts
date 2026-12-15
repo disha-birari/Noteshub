@@ -29,6 +29,7 @@ export interface TimetableConstraints {
   weekdayHours: number;
   weekendHours: number;
   sessionStyle: SessionStyle;
+  mvpMode?: boolean;
 }
 
 export interface TimetableBlock {
@@ -41,6 +42,7 @@ export interface TimetableBlock {
   focusHint: string;
   task: string;
   isNightBeforeLock?: boolean;
+  isMvpMode?: boolean;
 }
 
 export interface TimetableDay {
@@ -167,12 +169,20 @@ function assignTimeSlotLabel(
 function buildBlockTask(
   paper: ExamPaperConfig,
   isNightBefore: boolean,
-  dayIdx: number
+  dayIdx: number,
+  isMvp = false
 ): string {
   const unitHint =
     paper.weakUnits.length > 0
       ? paper.weakUnits[dayIdx % paper.weakUnits.length]
       : 'Core High-Weightage Units';
+
+  if (isMvp) {
+    if (paper.nature === 'numerical') {
+      return `80/20 Minimum Viable Pass: Drill top 20% high-yield numerical PYQs + must-know formulas on ${unitHint} (covers 80% marks).`;
+    }
+    return `80/20 Minimum Viable Pass: Focus strictly on top 20% repeated PYQ topics + rapid flashcards on ${unitHint} (covers 80% marks).`;
+  }
 
   if (isNightBefore) {
     if (paper.nature === 'numerical') {
@@ -328,6 +338,7 @@ export function buildPersonalizedExamTimetable(
             const fairnessBoost = 1 / (1 + studiedSoFar * 0.12);
             return {
               paper: p,
+              daysAway,
               weight: natureMultiplier * riskMultiplier,
               score: urgency * natureMultiplier * riskMultiplier * fairnessBoost,
             };
@@ -345,6 +356,7 @@ export function buildPersonalizedExamTimetable(
             : Math.max(0.5, Math.round(((remainingHours * item.weight) / totalWeight) * 2) / 2);
           allocatedSum += hours;
 
+          const isMvp = Boolean(constraints.mvpMode && item.daysAway <= 3);
           const p = item.paper;
           blocks.push({
             id: `${curIso}_${p.id}_${idx}`,
@@ -354,7 +366,8 @@ export function buildPersonalizedExamTimetable(
             hours,
             timeLabel: assignTimeSlotLabel(p.nature, idx, constraints.sessionStyle),
             focusHint: `${NATURE_LABEL[p.nature]} · ${p.riskLevel} (${p.readinessPercent}%)`,
-            task: buildBlockTask(p, false, d),
+            task: buildBlockTask(p, false, d, isMvp),
+            isMvpMode: isMvp,
           });
           cumulativeHoursByPaper.set(p.id, (cumulativeHoursByPaper.get(p.id) || 0) + hours);
         });
