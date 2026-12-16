@@ -94,6 +94,10 @@ function normalizeStudyPlan(id: string, rawData: unknown): StudyPlan {
   };
 }
 
+function createSeparatePlanId(baseId: string): string {
+  return `${baseId}_${Date.now().toString(36)}`;
+}
+
 function formatPlanCountdown(plan: StudyPlan): { label: string; isExpired: boolean } {
   const daysLeft = getLocalDaysRemaining(plan.examDate);
   if (daysLeft === null) {
@@ -301,7 +305,7 @@ function PlannerPageContent() {
           mode === 'replace' && existingPlan
             ? existingPlan.id
             : mode === 'separate'
-            ? `${baseId}_${Date.now().toString(36)}`
+            ? createSeparatePlanId(baseId)
             : baseId;
 
         const planDocRef = doc(db, 'users', user.uid, 'studyPlans', planId);
