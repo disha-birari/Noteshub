@@ -1,5 +1,7 @@
 const DB_NAME = 'noteshub_offline_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+
+type OfflineStoreName = 'savedNotes' | 'flashcardDecks' | 'cheatSheets';
 
 function openOfflineDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -16,13 +18,16 @@ function openOfflineDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('flashcardDecks')) {
         db.createObjectStore('flashcardDecks');
       }
+      if (!db.objectStoreNames.contains('cheatSheets')) {
+        db.createObjectStore('cheatSheets');
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB'));
   });
 }
 
-async function idbSet(storeName: 'savedNotes' | 'flashcardDecks', key: string, value: unknown): Promise<void> {
+async function idbSet(storeName: OfflineStoreName, key: string, value: unknown): Promise<void> {
   try {
     const db = await openOfflineDb();
     await new Promise<void>((resolve, reject) => {
@@ -36,7 +41,7 @@ async function idbSet(storeName: 'savedNotes' | 'flashcardDecks', key: string, v
   }
 }
 
-async function idbGet<T>(storeName: 'savedNotes' | 'flashcardDecks', key: string): Promise<T | null> {
+async function idbGet<T>(storeName: OfflineStoreName, key: string): Promise<T | null> {
   try {
     const db = await openOfflineDb();
     return await new Promise<T | null>((resolve, reject) => {
@@ -64,4 +69,12 @@ export async function cacheFlashcardDecksOffline<T>(userId: string, decks: T[]):
 
 export async function getCachedFlashcardDecksOffline<T>(userId: string): Promise<T[] | null> {
   return idbGet<T[]>('flashcardDecks', userId);
+}
+
+export async function cacheCheatSheetOffline<T>(userId: string, sheetId: string, sheet: T): Promise<void> {
+  await idbSet('cheatSheets', `${userId}:${sheetId}`, sheet);
+}
+
+export async function getCachedCheatSheetOffline<T>(userId: string, sheetId: string): Promise<T | null> {
+  return idbGet<T>('cheatSheets', `${userId}:${sheetId}`);
 }

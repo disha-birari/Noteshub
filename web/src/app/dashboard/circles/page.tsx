@@ -30,6 +30,9 @@ interface CircleItem {
   description?: string;
   creatorName?: string;
   memberCount?: number;
+  subject?: string;
+  examDate?: string;
+  sprintBlocksCompleted?: number;
 }
 
 export default function CirclesPage() {
@@ -45,6 +48,8 @@ export default function CirclesPage() {
   // New Circle Form
   const [newCircleName, setNewCircleName] = useState('');
   const [newCircleDesc, setNewCircleDesc] = useState('');
+  const [newCircleSubject, setNewCircleSubject] = useState('');
+  const [newCircleExamDate, setNewCircleExamDate] = useState('');
 
   useEffect(() => {
     if (mounted && !loading && !user) {
@@ -106,6 +111,9 @@ export default function CirclesPage() {
         description: newCircleDesc,
         branch: userData?.branch || 'cse',
         semester: userData?.semester || '1',
+        ...(newCircleSubject.trim() ? { subject: newCircleSubject.trim().slice(0, 120) } : {}),
+        ...(newCircleExamDate ? { examDate: newCircleExamDate } : {}),
+        sprintBlocksCompleted: 0,
         createdBy: user.uid,
         creatorName: user.displayName || user.email?.split('@')[0] || 'Student',
         memberCount: 1,
@@ -116,6 +124,8 @@ export default function CirclesPage() {
       });
       setNewCircleName('');
       setNewCircleDesc('');
+      setNewCircleSubject('');
+      setNewCircleExamDate('');
       setIsCreateModalOpen(false);
     } catch (error) {
       console.error('Error creating circle:', error);
@@ -218,6 +228,12 @@ export default function CirclesPage() {
 
                   <div>
                     <h3 className="text-base font-bold text-[#141413]">{circle.name}</h3>
+                    {(circle.subject || circle.examDate) && (
+                      <div className="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#EEF2FF] border border-[#C7D2FE] text-[10px] font-semibold text-[#1D4ED8]">
+                        Same-Paper{circle.subject ? `: ${circle.subject}` : ''}
+                        {circle.examDate ? ` · ${circle.examDate}` : ''}
+                      </div>
+                    )}
                     <p className="text-xs text-[#575752] mt-1 line-clamp-2 leading-relaxed">
                       {circle.description || 'Discuss topics, share resources, and study together for exams.'}
                     </p>
@@ -291,6 +307,26 @@ export default function CirclesPage() {
                     placeholder="Topics, syllabus chapters, or exam prep focus..."
                     className="w-full p-3.5 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg outline-none focus:border-[#1D4ED8] focus:bg-white transition-colors text-xs font-medium h-24 resize-none"
                   />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-[#575752] block">Paper Subject (Optional)</label>
+                    <input
+                      value={newCircleSubject}
+                      onChange={e => setNewCircleSubject(e.target.value)}
+                      placeholder="e.g. Operating Systems"
+                      className="w-full px-3.5 h-10 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg outline-none focus:border-[#1D4ED8] focus:bg-white transition-colors text-xs font-medium"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-[#575752] block">Exam Date (Optional)</label>
+                    <input
+                      type="date"
+                      value={newCircleExamDate}
+                      onChange={e => setNewCircleExamDate(e.target.value)}
+                      className="w-full px-3.5 h-10 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg outline-none focus:border-[#1D4ED8] focus:bg-white transition-colors text-xs font-medium"
+                    />
+                  </div>
                 </div>
                 <Button 
                   type="submit"

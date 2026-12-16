@@ -22,7 +22,10 @@ import { generateAI } from '@/lib/aiClient';
 import { resolveNoteStudyText } from '@/lib/storage';
 import {
   createSM2Card,
+  ExamScheduleRef,
   getDeckDueStats,
+  getDueCards,
+  getNearestExamForSubject,
   saveDeckCardReview,
   SM2Card,
   SM2Quality,
@@ -32,6 +35,7 @@ import {
   transcribeLectureAudioDetailed,
   TranscriptSegment,
 } from '@/lib/voiceAndVector';
+import { saveViewerHighlight } from '@/lib/cheatSheet';
 import { toast } from 'sonner';
 import {
   ArrowLeft,
@@ -97,6 +101,7 @@ function DocumentViewerStudioContent() {
 
   // SM-2 Flashcard Deck states
   const [cards, setCards] = useState<SM2Card[]>([]);
+  const [studyPlans, setStudyPlans] = useState<ExamScheduleRef[]>([]);
   const [reviewIdx, setReviewIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [generatingCards, setGeneratingCards] = useState(false);
@@ -179,9 +184,18 @@ function DocumentViewerStudioContent() {
       }
     );
 
+    const unsubPlans = onSnapshot(
+      collection(db, 'users', user.uid, 'studyPlans'),
+      (snap) => {
+        setStudyPlans(snap.docs.map((d) => ({ id: d.id, ...(d.data() as ExamScheduleRef) })));
+      },
+      () => {}
+    );
+
     return () => {
       unsubDeck();
       unsubVoice();
+      unsubPlans();
     };
   }, [user, noteId]);
 
@@ -210,7 +224,30 @@ function DocumentViewerStudioContent() {
 
   const handleExplainSelection = (selection: string) => {
     setActiveTab('tutor');
+    if (user && note) {
+      void saveViewerHighlight(user.uid, {
+        subject: note.subject || 'General',
+        noteId: note.id,
+        noteTitle: note.title,
+        snippet: selection,
+      }).catch(() => {});
+    }
     void askTutor(`Explain this excerpt from the note clearly with an example:\n\n"${selection}"`);
+  };
+
+  const handleSaveToCheatSheet = async (selection: string) => {
+    if (!user || !note) return;
+    try {
+      await saveViewerHighlight(user.uid, {
+        subject: note.subject || 'General',
+        noteId: note.id,
+        noteTitle: note.title,
+        snippet: selection,
+      });
+      toast.success('Saved highlight to Exam-Eve Cheat-Sheet!');
+    } catch {
+      toast.error('Could not save highlight.');
+    }
   };
 
   const handleTurnSelectionIntoFlashcard = async (selection: string) => {
@@ -282,7 +319,17 @@ function DocumentViewerStudioContent() {
     }
   };
 
-  const dueCards = cards.filter((c) => (c.dueAtMs || 0) <= nowMs);
+  const nearestExam = note?.subject ? getNearestExamForSubject(note.subject, studyPlans) : null;
+  const dueCards = getDueCards(
+    {
+      id: noteId,
+      title: note?.title || '',
+      subject: note?.subject || '',
+      cards,
+    },
+    nowMs,
+    nearestExam?.daysUntilExam
+  );
   const activeReviewList = dueCards.length > 0 ? dueCards : cards;
   const activeCard = activeReviewList[reviewIdx % Math.max(1, activeReviewList.length)];
   const deckStats = getDeckDueStats(
@@ -297,7 +344,13 @@ function DocumentViewerStudioContent() {
 
   const handleGradeCard = async (quality: SM2Quality) => {
     if (!user || !activeCard) return;
-    await saveDeckCardReview(user.uid, noteId, activeCard.id, quality);
+    await saveDeckCardReview(
+      user.uid,
+      noteId,
+      activeCard.id,
+      quality,
+      nearestExam?.daysUntilExam ?? null
+    );
     setFlipped(false);
     if (dueCards.length > 0) {
       // Reviewed card leaves dueCards, so keep index at 0 to avoid skipping the next due card
@@ -430,6 +483,7 @@ function DocumentViewerStudioContent() {
                 fallbackText={noteText}
                 onExplainSelection={handleExplainSelection}
                 onTurnIntoFlashcard={(sel) => void handleTurnSelectionIntoFlashcard(sel)}
+                onSaveToCheatSheet={(sel) => void handleSaveToCheatSheet(sel)}
               />
             )}
           </div>

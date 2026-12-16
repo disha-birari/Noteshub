@@ -26,9 +26,17 @@ import {
   HelpCircle,
   TrendingUp,
   Activity,
-  AlertTriangle
+  AlertTriangle,
+  ShieldAlert,
+  Layers
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { detectPanicModeCandidate, PanicPlanInput } from '@/lib/panicMode';
+import {
+  getDeckExamPeakInfo,
+  SM2Deck,
+  subscribeUserFlashcardDecks,
+} from '@/lib/spacedRepetition';
 
 import { Button } from '@/components/ui/button';
 import Sidebar from '@/components/Sidebar';
@@ -107,6 +115,8 @@ export default function DashboardPage() {
   const [focusMinutes14d, setFocusMinutes14d] = useState(0);
   const [focusSessions14d, setFocusSessions14d] = useState(0);
   const [recentActivities, setRecentActivities] = useState<AnalyticsActivityRecord[]>([]);
+  const [studyPlans, setStudyPlans] = useState<PanicPlanInput[]>([]);
+  const [flashcardDecks, setFlashcardDecks] = useState<SM2Deck[]>([]);
   const [generatingRecovery, setGeneratingRecovery] = useState(false);
   const [expandedSubject, setExpandedSubject] = useState<string | null>(null);
   const [newSubjectName, setNewSubjectName] = useState('');
@@ -228,10 +238,23 @@ export default function DashboardPage() {
       }
     );
 
+    const unsubPlans = onSnapshot(
+      collection(db, 'users', user.uid, 'studyPlans'),
+      (snap) => {
+        setStudyPlans(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PanicPlanInput, 'id'>) })));
+      },
+      () => {}
+    );
+    const unsubDecks = subscribeUserFlashcardDecks(user.uid, (decks) => {
+      setFlashcardDecks(decks);
+    });
+
     return () => {
       unsubUser();
       unsubStats();
       unsubFocus();
+      unsubPlans();
+      unsubDecks();
       if (unsubCurriculum) unsubCurriculum();
       if (unsubNotes) unsubNotes();
     };
@@ -463,6 +486,85 @@ export default function DashboardPage() {
             </div>
           </div>
         </section>
+
+        {/* Adaptive Panic Mode & Exam-Synced Peak Review */}
+        {(() => {
+          const panicCandidate = detectPanicModeCandidate(studyPlans);
+          const peakDeck = flashcardDecks
+            .map((deck) => ({ deck, peak: getDeckExamPeakInfo(deck, studyPlans) }))
+            .find((item) => item.peak.daysUntilExam !== null && item.peak.daysUntilExam <= 3);
+
+          if (!panicCandidate && !peakDeck) return null;
+          return (
+            <div className="space-y-3">
+              {panicCandidate && (
+                <section className="p-4 rounded-xl bg-[#EEF2FF] border border-[#C7D2FE] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <ShieldAlert size={18} className="text-[#1D4ED8] shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-xs font-bold text-[#1E3A8A]">
+                        Need a Calm 2-Hour Rescue Sprint?
+                      </p>
+                      <p className="text-xs text-[#1E40AF] mt-0.5">{panicCandidate.reason}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        router.push(
+                          `/dashboard/focus?mode=panic&variant=2h&subject=${encodeURIComponent(panicCandidate.subject)}`
+                        )
+                      }
+                      className="h-8 px-3 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Start 2-Hr Sprint
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        router.push(
+                          `/dashboard/focus?mode=panic&variant=1h&subject=${encodeURIComponent(panicCandidate.subject)}`
+                        )
+                      }
+                      className="h-8 px-3 rounded-lg bg-white border border-[#C7D2FE] text-[#1E3A8A] text-xs font-semibold cursor-pointer"
+                    >
+                      60-Min Blitz
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              {peakDeck && (
+                <section className="p-3.5 rounded-xl bg-white border border-[#E5E5DF] flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <Layers size={16} className="text-[#1D4ED8] shrink-0" />
+                    <p className="text-xs text-[#141413]">
+                      <span className="font-bold">{peakDeck.deck.title || peakDeck.deck.subject}:</span>{' '}
+                      {peakDeck.peak.daysUntilExam === 0
+                        ? 'Exam today'
+                        : peakDeck.peak.daysUntilExam === 1
+                        ? 'Exam tomorrow'
+                        : `Exam in ${peakDeck.peak.daysUntilExam} days`}{' '}
+                      · <span className="font-semibold text-[#1D4ED8]">{peakDeck.peak.highRiskCount} high-risk cards</span> queued for peak recall
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      router.push(
+                        `/dashboard/viewer?noteId=${encodeURIComponent(peakDeck.deck.noteId || peakDeck.deck.id)}&tab=flashcards`
+                      )
+                    }
+                    className="h-7 px-3 rounded-md bg-[#141413] text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    Review Peak Cards
+                  </button>
+                </section>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Live Student Performance Prediction Card */}
         <section className="bg-white p-5 rounded-xl border border-[#E5E5DF] shadow-[0_1px_2px_rgba(20,20,19,0.03)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">

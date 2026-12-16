@@ -6,9 +6,11 @@ import { db } from '@/lib/firebase';
 import {
   collection,
   doc,
+  increment,
   onSnapshot,
   serverTimestamp,
   setDoc,
+  updateDoc,
 } from 'firebase/firestore';
 import { playSynthChime } from '@/lib/ambientAudio';
 import { toast } from 'sonner';
@@ -67,6 +69,8 @@ export interface CirclePomodoroState {
 const POMODORO_DURATIONS = {
   study: 25 * 60,
   break: 5 * 60,
+  sprint50: 50 * 60,
+  doubt10: 10 * 60,
 } as const;
 
 export function CirclePomodoroBar({
@@ -88,7 +92,32 @@ export function CirclePomodoroBar({
   });
   const [displaySeconds, setDisplaySeconds] = useState<number>(POMODORO_DURATIONS.study);
   const [expanded, setExpanded] = useState(false);
+  const [sprintCount, setSprintCount] = useState(0);
+  const [checkingIn, setCheckingIn] = useState(false);
   const completedRef = useRef(false);
+
+  useEffect(() => {
+    return onSnapshot(doc(db, 'circles', circleId), (snap) => {
+      if (snap.exists()) {
+        setSprintCount(Number(snap.data().sprintBlocksCompleted || 0));
+      }
+    });
+  }, [circleId]);
+
+  const handleSprintCheckIn = async () => {
+    if (checkingIn) return;
+    setCheckingIn(true);
+    try {
+      await updateDoc(doc(db, 'circles', circleId), {
+        sprintBlocksCompleted: increment(1),
+      });
+      toast.success('Sprint block checked in for the circle!');
+    } catch {
+      toast.error('Could not check in sprint block.');
+    } finally {
+      setCheckingIn(false);
+    }
+  };
 
   useEffect(() => {
     const sessionRef = doc(db, 'circles', circleId, 'session', 'pomodoro');
@@ -267,12 +296,12 @@ export function CirclePomodoroBar({
 
       {expanded && (
         <div className="max-w-4xl mx-auto mt-2 pt-2 border-t border-[#E5E5DF] flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => handleReset('study')}
               className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer ${
-                session.mode === 'study'
+                session.mode === 'study' && session.durationSeconds === POMODORO_DURATIONS.study
                   ? 'bg-[#141413] text-white border-[#141413]'
                   : 'bg-[#FBFBF9] text-[#575752] border-[#E5E5DF]'
               }`}
@@ -283,21 +312,71 @@ export function CirclePomodoroBar({
               type="button"
               onClick={() => handleReset('break')}
               className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer ${
-                session.mode === 'break'
+                session.mode === 'break' && session.durationSeconds === POMODORO_DURATIONS.break
                   ? 'bg-[#141413] text-white border-[#141413]'
                   : 'bg-[#FBFBF9] text-[#575752] border-[#E5E5DF]'
               }`}
             >
               5m Break
             </button>
+            <button
+              type="button"
+              onClick={() =>
+                void updateSession({
+                  status: 'idle',
+                  mode: 'study',
+                  durationSeconds: POMODORO_DURATIONS.sprint50,
+                  endTimestampMs: null,
+                  remainingSeconds: POMODORO_DURATIONS.sprint50,
+                  startedByName: userName,
+                })
+              }
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer ${
+                session.durationSeconds === POMODORO_DURATIONS.sprint50
+                  ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                  : 'bg-[#EEF2FF] text-[#1D4ED8] border-[#C7D2FE]'
+              }`}
+            >
+              50m PYQ Sprint
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                void updateSession({
+                  status: 'idle',
+                  mode: 'break',
+                  durationSeconds: POMODORO_DURATIONS.doubt10,
+                  endTimestampMs: null,
+                  remainingSeconds: POMODORO_DURATIONS.doubt10,
+                  startedByName: userName,
+                })
+              }
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer ${
+                session.durationSeconds === POMODORO_DURATIONS.doubt10
+                  ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                  : 'bg-[#EEF2FF] text-[#1D4ED8] border-[#C7D2FE]'
+              }`}
+            >
+              10m Doubt Poll
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => handleReset(session.mode)}
-            className="px-2.5 py-1 rounded-md border border-[#E5E5DF] text-[11px] font-semibold text-[#575752] hover:text-[#141413] inline-flex items-center gap-1 cursor-pointer"
-          >
-            <RotateCcw size={11} /> Reset Sync Timer
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={checkingIn}
+              onClick={() => void handleSprintCheckIn()}
+              className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+            >
+              Completed Block ({sprintCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => handleReset(session.mode)}
+              className="px-2.5 py-1 rounded-md border border-[#E5E5DF] text-[11px] font-semibold text-[#575752] hover:text-[#141413] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCcw size={11} /> Reset Sync Timer
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -575,6 +654,18 @@ export function CreatePollModal({
             </button>
           ))}
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setKind('poll');
+            setQuestion('Stuck on PYQ / Numerical — which approach works here?');
+            setOptions(['Direct formula substitution', 'Derive from first principles', 'Let us discuss in break']);
+          }}
+          className="w-full py-1.5 px-3 rounded-lg bg-[#EEF2FF] border border-[#C7D2FE] text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#E0E7FF] text-left cursor-pointer"
+        >
+          + Use &quot;Stuck on This Question?&quot; Doubt Poll Template
+        </button>
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <input

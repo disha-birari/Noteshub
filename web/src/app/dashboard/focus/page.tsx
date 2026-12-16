@@ -1,13 +1,17 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { Suspense, useState, useEffect, useRef, useCallback } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
+import PanicSprintCompanion from '@/components/PanicSprintCompanion';
+import ExamCheatSheetModal from '@/components/ExamCheatSheetModal';
 import { useAuth } from '@/hooks/useAuth';
 import { useMounted } from '@/hooks/useMounted';
 import { db } from '@/lib/firebase';
 import { collection, addDoc, serverTimestamp, onSnapshot, query, where } from 'firebase/firestore';
 import { updateActivityStats } from '@/lib/curriculumData';
+import { buildExamCheatSheet, ExamCheatSheet, loadCheatSheet } from '@/lib/cheatSheet';
+import { PANIC_SPRINT_BLOCKS, PanicVariant } from '@/lib/panicMode';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 import {
@@ -30,7 +34,9 @@ import {
   Coffee,
   Loader2,
   Moon,
-  Sun
+  Sun,
+  ShieldAlert,
+  SkipForward
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 
@@ -40,15 +46,31 @@ const FOCUS_DURATIONS = {
   long: 15 * 60
 } as const;
 
-export default function FocusPage() {
+function FocusPageContent() {
   const { user, loading } = useAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const mounted = useMounted();
+
+  const initialPanic = searchParams.get('mode') === 'panic';
+  const initialSubject = searchParams.get('subject') || 'Upcoming Exam';
+  const initialVariant: PanicVariant = searchParams.get('variant') === '1h' ? '1h' : '2h';
 
   // Timer Configuration
   const [mode, setMode] = useState<'study' | 'short' | 'long'>('study');
-  const [timeLeft, setTimeLeft] = useState<number>(FOCUS_DURATIONS.study);
+  const [panicActive, setPanicActive] = useState(initialPanic);
+  const [panicSubject, setPanicSubject] = useState(initialSubject);
+  const [panicVariant, setPanicVariant] = useState<PanicVariant>(initialVariant);
+  const [panicBlockIdx, setPanicBlockIdx] = useState(0);
+  const [cheatSheet, setCheatSheet] = useState<ExamCheatSheet | null>(null);
+  const [buildingSheet, setBuildingSheet] = useState(false);
+  const [sheetModalOpen, setSheetModalOpen] = useState(false);
+  const [timeLeft, setTimeLeft] = useState<number>(
+    initialPanic
+      ? PANIC_SPRINT_BLOCKS[initialVariant][0].durationSeconds
+      : FOCUS_DURATIONS.study
+  );
   const [isActive, setIsActive] = useState(false);
   const [completedSessions, setCompletedSessions] = useState(0);
 
@@ -123,11 +145,66 @@ export default function FocusPage() {
     };
   }, []);
 
+  const panicBlocks = PANIC_SPRINT_BLOCKS[panicVariant];
+  const activePanicBlock = panicBlocks[panicBlockIdx] || panicBlocks[0];
+
+  useEffect(() => {
+    if (!user || !panicActive || !panicSubject) return;
+    let active = true;
+    void loadCheatSheet(user.uid, panicSubject).then((existing) => {
+      if (active) setCheatSheet(existing);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user, panicActive, panicSubject]);
+
+  const startPanicMode = useCallback(
+    (variant: PanicVariant = panicVariant, subj: string = panicSubject) => {
+      endTimestampRef.current = null;
+      completedCycleRef.current = false;
+      setIsActive(false);
+      setPanicActive(true);
+      setPanicVariant(variant);
+      setPanicSubject(subj);
+      setPanicBlockIdx(0);
+      setTimeLeft(PANIC_SPRINT_BLOCKS[variant][0].durationSeconds);
+    },
+    [panicVariant, panicSubject]
+  );
+
+  const exitPanicMode = useCallback(() => {
+    endTimestampRef.current = null;
+    completedCycleRef.current = false;
+    setIsActive(false);
+    setPanicActive(false);
+    setMode('study');
+    setTimeLeft(FOCUS_DURATIONS.study);
+  }, []);
+
+  const advancePanicBlock = useCallback(() => {
+    const blocks = PANIC_SPRINT_BLOCKS[panicVariant];
+    const nextIdx = panicBlockIdx + 1;
+    endTimestampRef.current = null;
+    completedCycleRef.current = false;
+    setIsActive(false);
+    if (nextIdx >= blocks.length) {
+      toast.success(`Rescue Sprint complete for ${panicSubject}! Get some rest.`);
+      setPanicBlockIdx(0);
+      setTimeLeft(blocks[0].durationSeconds);
+    } else {
+      setPanicBlockIdx(nextIdx);
+      setTimeLeft(blocks[nextIdx].durationSeconds);
+      toast.success(`Next up: ${blocks[nextIdx].title}`);
+    }
+  }, [panicVariant, panicBlockIdx, panicSubject]);
+
   // Sync mode times
   const changeMode = useCallback((newMode: 'study' | 'short' | 'long') => {
     endTimestampRef.current = null;
     completedCycleRef.current = false;
     setIsActive(false);
+    setPanicActive(false);
     setMode(newMode);
     setTimeLeft(FOCUS_DURATIONS[newMode]);
   }, []);
@@ -151,16 +228,24 @@ export default function FocusPage() {
     // Save Focus Session Activity log to Firestore
     if (user) {
       try {
+        const loggedDuration = panicActive
+          ? Math.round(activePanicBlock.durationSeconds / 60)
+          : FOCUS_DURATIONS[mode] / 60;
         await addDoc(collection(db, 'users', user.uid, 'activity'), {
           type: 'focus_session',
-          mode: mode,
-          durationMinutes: FOCUS_DURATIONS[mode] / 60,
+          mode: panicActive ? (activePanicBlock.kind === 'break' ? 'short' : 'study') : mode,
+          durationMinutes: loggedDuration,
           timestamp: serverTimestamp()
         });
         await updateActivityStats(user.uid, 'focus');
       } catch (err) {
         console.error("Error saving focus session:", err);
       }
+    }
+
+    if (panicActive) {
+      advancePanicBlock();
+      return;
     }
 
     // Auto-transition study to short break with non-blocking toast
@@ -171,7 +256,7 @@ export default function FocusPage() {
       toast.success('Break complete! Ready to get back to studying.');
       changeMode('study');
     }
-  }, [user, mode, changeMode]);
+  }, [user, mode, changeMode, panicActive, activePanicBlock, advancePanicBlock]);
 
   // Drift-free Timer Countdown Logic (wall-clock endTimestamp + visibilitychange resync)
   const onCompleteRef = useRef(handleSessionComplete);
@@ -214,7 +299,10 @@ export default function FocusPage() {
       setTimeLeft(remaining);
       setIsActive(false);
     } else {
-      const baseSeconds = timeLeft > 0 ? timeLeft : FOCUS_DURATIONS[mode];
+      const fallbackDur = panicActive
+        ? activePanicBlock.durationSeconds
+        : FOCUS_DURATIONS[mode];
+      const baseSeconds = timeLeft > 0 ? timeLeft : fallbackDur;
       endTimestampRef.current = Date.now() + baseSeconds * 1000;
       completedCycleRef.current = false;
       setIsActive(true);
@@ -225,7 +313,7 @@ export default function FocusPage() {
     endTimestampRef.current = null;
     completedCycleRef.current = false;
     setIsActive(false);
-    setTimeLeft(FOCUS_DURATIONS[mode]);
+    setTimeLeft(panicActive ? activePanicBlock.durationSeconds : FOCUS_DURATIONS[mode]);
   };
 
   // Audio Toggles (with offline Web Audio fallback and toast notification)
@@ -292,7 +380,7 @@ export default function FocusPage() {
   };
 
   // SVG Progress Ring calculations
-  const totalDuration = FOCUS_DURATIONS[mode];
+  const totalDuration = panicActive ? activePanicBlock.durationSeconds : FOCUS_DURATIONS[mode];
   const radius = 120;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (timeLeft / totalDuration) * circumference;
@@ -315,13 +403,31 @@ export default function FocusPage() {
         <header className="pb-5 border-b border-[#E5E5DF] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="space-y-1">
             <span className="text-xs font-mono uppercase tracking-wider text-[#1D4ED8]">
-              Deep Work Timer
+              {panicActive ? 'Adaptive Rescue Sprint' : 'Deep Work Timer'}
             </span>
-            <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">Focus Space</h1>
-            <p className="text-sm text-[#575752]">Distraction-free Pomodoro intervals and ambient sound mixer.</p>
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#141413] tracking-tight">
+              {panicActive ? `Calm Sprint · ${panicSubject}` : 'Focus Space'}
+            </h1>
+            <p className="text-sm text-[#575752]">
+              {panicActive
+                ? `Block ${panicBlockIdx + 1} of ${panicBlocks.length} · ${formatTime(timeLeft)} left — one step at a time.`
+                : 'Distraction-free Pomodoro intervals and ambient sound mixer.'}
+            </p>
           </div>
           
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => (panicActive ? exitPanicMode() : startPanicMode('2h', panicSubject))}
+              className={`px-3 py-2 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer border ${
+                panicActive
+                  ? 'bg-[#EEF2FF] border-[#C7D2FE] text-[#1D4ED8]'
+                  : 'bg-white border-[#E5E5DF] text-[#141413] hover:bg-[#FBFBF9]'
+              }`}
+            >
+              <ShieldAlert size={14} />
+              {panicActive ? 'Exit Rescue Sprint' : 'Need a Rescue Sprint?'}
+            </button>
             <button
               type="button"
               onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
@@ -331,10 +437,12 @@ export default function FocusPage() {
               {resolvedTheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
               {resolvedTheme === 'dark' ? 'Day' : 'Night'}
             </button>
-            <div className="px-3.5 py-2 bg-white border border-[#E5E5DF] text-[#141413] text-xs font-mono font-medium rounded-lg inline-flex items-center gap-2">
-              <Flame size={14} className="text-[#B45309]" />
-              Sessions Completed: {completedSessions}
-            </div>
+            {!panicActive && (
+              <div className="px-3.5 py-2 bg-white border border-[#E5E5DF] text-[#141413] text-xs font-mono font-medium rounded-lg inline-flex items-center gap-2">
+                <Flame size={14} className="text-[#B45309]" />
+                Sessions Completed: {completedSessions}
+              </div>
+            )}
           </div>
         </header>
 
@@ -343,18 +451,46 @@ export default function FocusPage() {
           {/* Left panel: Circular Timer */}
           <div className="lg:col-span-3 bg-white border border-[#E5E5DF] rounded-xl p-7 sm:p-8 flex flex-col items-center gap-7">
             
-            {/* Mode Selector tabs */}
-            <div className="flex gap-1 p-1 bg-[#F1F1EC] border border-[#E5E5DF] rounded-lg w-full max-w-xs justify-center shrink-0">
-              {(['study', 'short', 'long'] as const).map(m => (
-                <button
-                  key={m}
-                  onClick={() => changeMode(m)}
-                  className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${mode === m ? 'bg-white text-[#141413] shadow-xs' : 'text-[#575752] hover:text-[#141413]'}`}
-                >
-                  {m === 'study' ? 'Focus' : m === 'short' ? 'Short' : 'Long'}
-                </button>
-              ))}
-            </div>
+            {panicActive ? (
+              <div className="w-full flex flex-col items-center gap-2">
+                <div className="flex gap-1 p-1 bg-[#F1F1EC] border border-[#E5E5DF] rounded-lg w-full max-w-xs justify-center">
+                  <button
+                    type="button"
+                    onClick={() => startPanicMode('2h', panicSubject)}
+                    className={`flex-1 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+                      panicVariant === '2h' ? 'bg-white text-[#141413] shadow-xs' : 'text-[#575752]'
+                    }`}
+                  >
+                    2-Hr Rescue
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startPanicMode('1h', panicSubject)}
+                    className={`flex-1 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+                      panicVariant === '1h' ? 'bg-white text-[#141413] shadow-xs' : 'text-[#575752]'
+                    }`}
+                  >
+                    60-Min Blitz
+                  </button>
+                </div>
+                <p className="text-xs font-semibold text-[#1D4ED8] text-center">
+                  Block {panicBlockIdx + 1} of {panicBlocks.length}: {activePanicBlock.title}
+                </p>
+              </div>
+            ) : (
+              /* Mode Selector tabs */
+              <div className="flex gap-1 p-1 bg-[#F1F1EC] border border-[#E5E5DF] rounded-lg w-full max-w-xs justify-center shrink-0">
+                {(['study', 'short', 'long'] as const).map(m => (
+                  <button
+                    key={m}
+                    onClick={() => changeMode(m)}
+                    className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${mode === m ? 'bg-white text-[#141413] shadow-xs' : 'text-[#575752] hover:text-[#141413]'}`}
+                  >
+                    {m === 'study' ? 'Focus' : m === 'short' ? 'Short' : 'Long'}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Circular Timer Ring */}
             <div className="relative w-[280px] h-[280px] flex items-center justify-center">
@@ -416,13 +552,49 @@ export default function FocusPage() {
                 {isActive ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-1" />}
               </button>
 
-              <div className="w-12 h-12 flex items-center justify-center text-slate-300" />
+              {panicActive ? (
+                <button
+                  type="button"
+                  onClick={advancePanicBlock}
+                  className="w-12 h-12 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-800 hover:shadow-md transition-all cursor-pointer"
+                  title="Skip to next sprint block"
+                >
+                  <SkipForward size={18} />
+                </button>
+              ) : (
+                <div className="w-12 h-12 flex items-center justify-center text-slate-300" />
+              )}
             </div>
 
           </div>
 
-          {/* Right panel: Ambient Sounds Mixer */}
-          <div className="lg:col-span-2 bg-white border border-slate-100 rounded-3xl p-6 lg:p-8 shadow-sm flex flex-col gap-6">
+          {/* Right panel: Panic Companion (when active) + Ambient Sounds Mixer */}
+          <div className="lg:col-span-2 flex flex-col gap-5">
+            {panicActive && (
+              <PanicSprintCompanion
+                userId={user.uid}
+                subject={panicSubject}
+                block={activePanicBlock}
+                cheatSheet={cheatSheet}
+                buildingSheet={buildingSheet}
+                onBuildCheatSheet={() => {
+                  if (buildingSheet) return;
+                  setBuildingSheet(true);
+                  void buildExamCheatSheet({ userId: user.uid, subject: panicSubject })
+                    .then((built) => {
+                      setCheatSheet(built);
+                      toast.success('1-Page Cheat-Sheet ready!');
+                    })
+                    .catch((err) => {
+                      toast.error(err instanceof Error ? err.message : 'Failed to compile cheat-sheet.');
+                    })
+                    .finally(() => setBuildingSheet(false));
+                }}
+                onOpenFullCheatSheet={() => setSheetModalOpen(true)}
+              />
+            )}
+
+          <div className="bg-white border border-slate-100 rounded-3xl p-6 lg:p-8 shadow-sm flex flex-col gap-6">
             <div>
               <h2 className="text-xl font-bold text-[#1E293B]">Ambient Mixer</h2>
               <p className="text-xs text-[#64748B] font-medium mt-1">Blend customizable background sounds</p>
@@ -519,10 +691,32 @@ export default function FocusPage() {
 
             </div>
           </div>
+          </div>
 
         </div>
 
       </main>
+
+      <ExamCheatSheetModal
+        open={sheetModalOpen}
+        onClose={() => setSheetModalOpen(false)}
+        userId={user.uid}
+        subject={panicSubject}
+      />
     </div>
+  );
+}
+
+export default function FocusPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#F9FAFB] flex items-center justify-center">
+          <Loader2 className="animate-spin text-[#1E293B]" size={40} />
+        </div>
+      }
+    >
+      <FocusPageContent />
+    </Suspense>
   );
 }

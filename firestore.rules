@@ -147,11 +147,14 @@ service cloud.firestore {
 
     // Validate circle schema
     function isValidCircle(data) {
-      return hasOnlyAllowedFields(data, ['name', 'description', 'branch', 'semester', 'createdBy', 'creatorName', 'memberCount', 'createdAt']) &&
+      return hasOnlyAllowedFields(data, ['name', 'description', 'branch', 'semester', 'subject', 'examDate', 'sprintBlocksCompleted', 'createdBy', 'creatorName', 'memberCount', 'createdAt']) &&
              data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
              (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
              data.branch is string && data.branch.size() <= 50 &&
              data.semester is string && data.semester.size() <= 50 &&
+             (!('subject' in data) || (data.subject is string && data.subject.size() <= 120)) &&
+             (!('examDate' in data) || (data.examDate is string && data.examDate.size() <= 20)) &&
+             (!('sprintBlocksCompleted' in data) || (data.sprintBlocksCompleted is number && data.sprintBlocksCompleted >= 0)) &&
              data.createdBy is string && data.createdBy.size() <= 100 &&
              (!('creatorName' in data) || data.creatorName == null || (data.creatorName is string && data.creatorName.size() <= 100)) &&
              data.memberCount is number && data.memberCount >= 0 &&
@@ -269,6 +272,21 @@ service cloud.firestore {
       match /pyqAnalytics/{subjectKey} {
         allow read, write: if isOwner(userId);
       }
+
+      // User Mistake Log Subcollection
+      match /mistakeLog/{entryId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // User Viewer Highlights Subcollection
+      match /viewerHighlights/{highlightId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // User Cheat Sheets Subcollection
+      match /cheatSheets/{sheetId} {
+        allow read, write: if isOwner(userId);
+      }
     }
 
     // Admins Collection (managed exclusively via Console / Admin SDK)
@@ -379,10 +397,17 @@ service cloud.firestore {
                       // Case 2: Peer updates member count, locking down other fields
                       (
                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount']) &&
-                        areFieldsUnchanged(['name', 'description', 'branch', 'semester', 'createdBy', 'creatorName', 'createdAt']) &&
+                        areFieldsUnchanged(['name', 'description', 'branch', 'semester', 'subject', 'examDate', 'sprintBlocksCompleted', 'createdBy', 'creatorName', 'createdAt']) &&
                         request.resource.data.memberCount is number &&
                         request.resource.data.memberCount >= 0 &&
                         (request.resource.data.memberCount == resource.data.memberCount + 1 || request.resource.data.memberCount == resource.data.memberCount - 1)
+                      ) ||
+                      // Case 3: Peer increments sprintBlocksCompleted by exactly +1, locking down other fields
+                      (
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sprintBlocksCompleted']) &&
+                        areFieldsUnchanged(['name', 'description', 'branch', 'semester', 'subject', 'examDate', 'createdBy', 'creatorName', 'memberCount', 'createdAt']) &&
+                        request.resource.data.sprintBlocksCompleted is number &&
+                        request.resource.data.sprintBlocksCompleted == (resource.data.get('sprintBlocksCompleted', 0) + 1)
                       )
                     );
                     

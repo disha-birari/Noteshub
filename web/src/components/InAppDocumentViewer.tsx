@@ -22,6 +22,7 @@ interface InAppDocumentViewerProps {
   fallbackText?: string;
   onExplainSelection: (selectedText: string) => void;
   onTurnIntoFlashcard: (selectedText: string) => void;
+  onSaveToCheatSheet?: (selectedText: string) => void;
 }
 
 interface TextSpanItem {
@@ -49,6 +50,7 @@ export default function InAppDocumentViewer({
   fallbackText,
   onExplainSelection,
   onTurnIntoFlashcard,
+  onSaveToCheatSheet,
 }: InAppDocumentViewerProps) {
   const [signedUrl, setSignedUrl] = useState<string>('');
   const [docKind, setDocKind] = useState<'pdf' | 'image' | 'unknown'>('unknown');
@@ -255,6 +257,18 @@ export default function InAppDocumentViewer({
             >
               <Layers size={12} /> Turn into Flashcard
             </button>
+            {onSaveToCheatSheet && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveToCheatSheet(selectedText);
+                  setSelectedText('');
+                }}
+                className="h-7 px-2.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                Save to Cheat-Sheet
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSelectedText('')}

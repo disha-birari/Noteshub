@@ -4,12 +4,14 @@ import React, { Suspense, useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import ExamTimetableBuilder from '@/components/ExamTimetableBuilder';
+import ExamCheatSheetModal from '@/components/ExamCheatSheetModal';
 import { useAuth } from '@/hooks/useAuth';
 import { useMounted } from '@/hooks/useMounted';
 import { db } from '@/lib/firebase';
 import { doc, setDoc, deleteDoc, collection, onSnapshot, query } from 'firebase/firestore';
 import { generateAI } from '@/lib/aiClient';
 import { getLocalDaysRemaining, sanitizePlanDocId } from '@/lib/studyPlanUtils';
+import { detectPanicModeCandidate } from '@/lib/panicMode';
 import {
   computeUnitTimeAllocations,
   PYQAnalysisRecord,
@@ -29,6 +31,9 @@ import {
   AlertTriangle,
   X,
   Target,
+  FileSpreadsheet,
+  ShieldAlert,
+  Users,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -138,6 +143,8 @@ function PlannerPageContent() {
   const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
   const [savedPlans, setSavedPlans] = useState<StudyPlan[]>([]);
   const [pyqBySubjectKey, setPyqBySubjectKey] = useState<Record<string, PYQAnalysisRecord>>({});
+  const [sheetModalOpen, setSheetModalOpen] = useState(false);
+  const [matchingCircles, setMatchingCircles] = useState<{ id: string; name: string; memberCount: number; subject?: string; examDate?: string }[]>([]);
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
   const [optimisticProgress, setOptimisticProgress] = useState<Record<string, string[]>>({});
   const [plannerMode, setPlannerMode] = useState<'exam-mode' | 'single-subject'>('exam-mode');
@@ -201,10 +208,27 @@ function PlannerPageContent() {
       }
     );
 
+    const unsubCircles = onSnapshot(
+      collection(db, 'circles'),
+      (snap) => {
+        setMatchingCircles(
+          snap.docs.map((d) => ({
+            id: d.id,
+            name: String(d.data().name || 'Study Circle'),
+            memberCount: Number(d.data().memberCount || 1),
+            subject: typeof d.data().subject === 'string' ? d.data().subject : undefined,
+            examDate: typeof d.data().examDate === 'string' ? d.data().examDate : undefined,
+          }))
+        );
+      },
+      () => {}
+    );
+
     return () => {
       unsubUser();
       unsubscribe();
       unsubPyq();
+      unsubCircles();
     };
   }, [user, mounted]);
 
@@ -240,6 +264,17 @@ function PlannerPageContent() {
         unitConfidenceMap,
       })
     : [];
+
+  const panicCandidate = detectPanicModeCandidate(savedPlans);
+  const activePlanSlug = activePlan ? sanitizePlanDocId(activePlan.subject) : '';
+  const matchedCircleForActive = activePlan
+    ? matchingCircles.find((c) => {
+        if (!c.subject || !c.examDate || !activePlan.examDate) return false;
+        const cSlug = sanitizePlanDocId(c.subject);
+        const subjectMatches = cSlug === activePlanSlug || cSlug.includes(activePlanSlug) || activePlanSlug.includes(cSlug);
+        return subjectMatches && c.examDate === activePlan.examDate;
+      }) || null
+    : null;
 
   const matchingExistingPlan = subject.trim()
     ? savedPlans.find(
@@ -479,8 +514,59 @@ function PlannerPageContent() {
                 Single Subject ({savedPlans.length})
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() =>
+                router.push(
+                  `/dashboard/focus?mode=panic&subject=${encodeURIComponent(
+                    panicCandidate?.subject || activePlan?.subject || 'Upcoming Exam'
+                  )}`
+                )
+              }
+              className="px-3 py-1.5 bg-white border border-[#E5E5DF] hover:border-[#C7D2FE] text-[#141413] rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ShieldAlert size={13} className="text-[#1D4ED8]" /> Need a Rescue Sprint?
+            </button>
           </div>
         </header>
+
+        {panicCandidate && (
+          <section className="p-4 rounded-xl bg-[#EEF2FF] border border-[#C7D2FE] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <ShieldAlert size={18} className="text-[#1D4ED8] shrink-0 mt-0.5" />
+              <div>
+                <p className="text-xs font-bold text-[#1E3A8A]">
+                  Calm 2-Hour Rescue Sprint Available
+                </p>
+                <p className="text-xs text-[#1E40AF] mt-0.5">{panicCandidate.reason}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  router.push(
+                    `/dashboard/focus?mode=panic&variant=2h&subject=${encodeURIComponent(panicCandidate.subject)}`
+                  )
+                }
+                className="h-8 px-3 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-semibold cursor-pointer"
+              >
+                Start 2-Hour Rescue Sprint
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  router.push(
+                    `/dashboard/focus?mode=panic&variant=1h&subject=${encodeURIComponent(panicCandidate.subject)}`
+                  )
+                }
+                className="h-8 px-3 rounded-lg bg-white border border-[#C7D2FE] text-[#1E3A8A] text-xs font-semibold cursor-pointer"
+              >
+                60-Min Blitz
+              </button>
+            </div>
+          </section>
+        )}
 
         {plannerMode === 'exam-mode' ? (
           <ExamTimetableBuilder
@@ -755,7 +841,14 @@ function PlannerPageContent() {
                           {activePlan.examDate ? ` (${activePlan.examDate})` : ''}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setSheetModalOpen(true)}
+                          className="h-8 px-2.5 bg-[#EEF2FF] hover:bg-[#E0E7FF] text-[#1D4ED8] border border-[#C7D2FE] rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <FileSpreadsheet size={13} /> 1-Page Cheat-Sheet
+                        </button>
                         <span className="px-3 py-1 bg-green-50 text-green-700 text-xs font-black rounded-full">
                           {completionPercentage}% Done
                         </span>
@@ -791,6 +884,26 @@ function PlannerPageContent() {
                         )}
                       </div>
                     </div>
+
+                    {matchedCircleForActive && (
+                      <div className="p-2.5 rounded-lg bg-[#FBFBF9] border border-[#E5E5DF] flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs text-[#141413] inline-flex items-center gap-1.5">
+                          <Users size={13} className="text-[#1D4ED8]" />
+                          <span className="font-semibold">{matchedCircleForActive.memberCount}</span> classmates in{' '}
+                          <span className="font-semibold">{matchedCircleForActive.name}</span> are prepping for{' '}
+                          {matchedCircleForActive.subject} on {matchedCircleForActive.examDate}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            router.push(`/dashboard/circles/chat?circleId=${encodeURIComponent(matchedCircleForActive.id)}`)
+                          }
+                          className="h-7 px-2.5 rounded-md bg-[#141413] text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Join Sprint
+                        </button>
+                      </div>
+                    )}
 
                     {/* Progress Bar */}
                     <div className="space-y-1">
@@ -914,6 +1027,17 @@ function PlannerPageContent() {
         )}
 
       </main>
+
+      {activePlan && (
+        <ExamCheatSheetModal
+          open={sheetModalOpen}
+          onClose={() => setSheetModalOpen(false)}
+          userId={user.uid}
+          subject={activePlan.subject}
+          branch={userData?.branch || 'cse'}
+          semester={userData?.semester || '1'}
+        />
+      )}
     </div>
   );
 }

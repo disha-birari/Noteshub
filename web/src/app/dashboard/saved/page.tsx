@@ -6,7 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import Sidebar from '@/components/Sidebar';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { Bookmark, ExternalLink, Trash2, Loader2, Search, X } from 'lucide-react';
+import { Bookmark, ExternalLink, Trash2, Loader2, Search, X, Layers, Sparkles } from 'lucide-react';
 import { pruneMissingNoteReferences, toggleBookmark } from '@/lib/engagement';
 import { useMounted } from '@/hooks/useMounted';
 import { matchesTokenInText } from '@/lib/noteUtils';
@@ -14,6 +14,12 @@ import {
   cacheSavedNotesOffline,
   getCachedSavedNotesOffline,
 } from '@/lib/offlineCache';
+import {
+  ExamScheduleRef,
+  getDeckExamPeakInfo,
+  SM2Deck,
+  subscribeUserFlashcardDecks,
+} from '@/lib/spacedRepetition';
 
 interface SavedNoteItem {
   id: string;
@@ -26,6 +32,8 @@ export default function SavedNotesPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [savedNotes, setSavedNotes] = useState<SavedNoteItem[]>([]);
+  const [flashcardDecks, setFlashcardDecks] = useState<SM2Deck[]>([]);
+  const [studyPlans, setStudyPlans] = useState<ExamScheduleRef[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loadingData, setLoadingData] = useState(true);
   const mounted = useMounted();
@@ -83,9 +91,23 @@ export default function SavedNotesPage() {
       }
     );
 
+    const unsubDecks = subscribeUserFlashcardDecks(user.uid, (decks) => {
+      setFlashcardDecks(decks);
+    });
+
+    const unsubPlans = onSnapshot(
+      collection(db, 'users', user.uid, 'studyPlans'),
+      (snap) => {
+        setStudyPlans(snap.docs.map((d) => ({ id: d.id, ...(d.data() as ExamScheduleRef) })));
+      },
+      () => {}
+    );
+
     return () => {
       active = false;
       unsubscribe();
+      unsubDecks();
+      unsubPlans();
     };
   }, [user, mounted]);
 
@@ -145,6 +167,65 @@ export default function SavedNotesPage() {
         </header>
 
         <div className="grid grid-cols-1 gap-3">
+          {flashcardDecks.length > 0 && (
+            <section className="bg-white p-4 sm:p-5 rounded-xl border border-[#E5E5DF] space-y-3 mb-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Layers size={16} className="text-[#1D4ED8]" />
+                  <h2 className="text-sm font-bold text-[#141413]">Exam-Synced Flashcard Decks</h2>
+                </div>
+                <span className="text-[11px] font-mono text-[#575752]">
+                  {flashcardDecks.length} {flashcardDecks.length === 1 ? 'deck' : 'decks'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {flashcardDecks.map((deck) => {
+                  const peak = getDeckExamPeakInfo(deck, studyPlans);
+                  const hasNearExam = peak.daysUntilExam !== null && peak.daysUntilExam <= 3;
+                  return (
+                    <div
+                      key={deck.id}
+                      className={`p-3.5 rounded-lg border flex items-center justify-between gap-3 ${
+                        hasNearExam
+                          ? 'bg-[#EEF2FF]/60 border-[#C7D2FE]'
+                          : 'bg-[#FBFBF9] border-[#E5E5DF]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#141413] truncate">{deck.title || deck.subject}</p>
+                        <p className="text-[11px] text-[#575752] truncate">{deck.subject}</p>
+                        {hasNearExam ? (
+                          <span className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1D4ED8] text-white text-[10px] font-semibold">
+                            <Sparkles size={10} />
+                            {peak.daysUntilExam === 0
+                              ? 'Exam today'
+                              : peak.daysUntilExam === 1
+                              ? 'Exam tomorrow'
+                              : `Exam in ${peak.daysUntilExam} days`}{' '}
+                            · {peak.highRiskCount} high-risk cards queued for peak recall
+                          </span>
+                        ) : (
+                          <span className="mt-1 inline-block text-[10px] font-mono text-[#8A8A83]">
+                            {deck.cards?.length || 0} cards · {peak.dueCount} due now
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          router.push(`/dashboard/viewer?noteId=${encodeURIComponent(deck.noteId || deck.id)}&tab=flashcards`)
+                        }
+                        className="h-8 px-3 bg-[#141413] text-white rounded-lg text-[11px] font-semibold shrink-0 hover:bg-[#272725] cursor-pointer"
+                      >
+                        Review
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {loadingData ? (
             <div className="flex justify-center py-20 text-[#8A8A83]">
               <Loader2 className="animate-spin" size={28} />

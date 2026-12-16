@@ -190,3 +190,9 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+@media print {
+  aside {
+    display: none !important;
+  }
+}

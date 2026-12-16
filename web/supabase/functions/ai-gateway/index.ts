@@ -331,6 +331,36 @@ ${text}`,
     };
   }
 
+  if (type === 'cheat-sheet') {
+    if (!subject?.trim()) throw new Error('Subject is required for cheat-sheet generation.');
+    return {
+      prompt: `You are an expert university exam coach. Compile a dense, high-yield 1-PAGE Exam-Eve Cheat-Sheet for "${subject}" (${branch || 'engineering'}, Semester ${semester || '1'}).
+Use the student's mistakes, highlighted PDF snippets, and study notes below (if some sections are sparse, fill in the highest-yield exam formulas and definitions for "${subject}").
+
+Student Material, Mistakes & Highlights:
+${(text || '').slice(0, 14000)}
+
+Return ONLY valid JSON with this exact schema:
+{
+  "formulas": [
+    { "name": "Formula or Rule Name", "expression": "Exact formula / syntax / rule", "whenToUse": "1-line trigger or unit note" }
+  ],
+  "topMistakes": [
+    { "trap": "Common mistake or student's wrong assumption", "fix": "Exact correction to remember in the exam" }
+  ],
+  "keyDefinitions": [
+    "Concise 1-line high-yield definition or theorem"
+  ],
+  "examChecklist": [
+    "3-5 crisp last-minute exam hall checks (units, edge cases, diagrams)"
+  ]
+}`,
+      systemPrompt: 'You are a concise university exam revision coach who outputs strict JSON.',
+      jsonMode: true,
+      expectArray: false,
+    };
+  }
+
   if (type === 'planner') {
     if (!subject?.trim() || !daysRemaining || daysRemaining <= 0) {
       throw new Error('Subject and positive daysRemaining are required for study planner.');

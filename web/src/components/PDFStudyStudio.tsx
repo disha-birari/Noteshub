@@ -21,6 +21,7 @@ import { generateAI } from '@/lib/aiClient';
 import { isImageFile, isPdfFile } from '@/lib/noteUtils';
 import { resolveNoteStudyText } from '@/lib/storage';
 import { recordExternalQuizProgress, updateActivityStats } from '@/lib/curriculumData';
+import { logQuizMistakes } from '@/lib/cheatSheet';
 import { useAuth } from '@/hooks/useAuth';
 import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { extractTextFromPDFWithOCR } from '@/lib/pdfParser';
@@ -73,6 +74,9 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
   const [quizIdx, setQuizIdx] = useState(0);
   const [selectedChoice, setSelectedChoice] = useState<number | null>(null);
   const [checkedAnswer, setCheckedAnswer] = useState(false);
+  const quizMistakesRef = useRef<
+    { question: string; chosenAnswer: string; correctAnswer: string; rationale?: string; source: 'quiz' }[]
+  >([]);
   const [quizScore, setQuizScore] = useState(0);
   const [quizDone, setQuizDone] = useState(false);
 
@@ -165,6 +169,7 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
     setCheckedAnswer(false);
     setQuizScore(0);
     setQuizDone(false);
+    quizMistakesRef.current = [];
     setSummaryOutput('');
     setExamQuestions([]);
     setExamAnswers({});
@@ -240,9 +245,31 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
       examQuestions.length,
       selectedNote?.subject
     ).then(() => setStatsSynced(true));
+
+    const missedMock = examQuestions
+      .map((q, idx) => {
+        const chosenIdx = examAnswers[idx];
+        if (chosenIdx === q.correctIndex) return null;
+        return {
+          topic: q.topic || selectedNote?.subject || 'Mock Exam',
+          question: q.question,
+          chosenAnswer:
+            typeof chosenIdx === 'number' && q.choices[chosenIdx]
+              ? q.choices[chosenIdx]
+              : 'Unanswered',
+          correctAnswer: q.choices[q.correctIndex] || '',
+          rationale: q.rationale,
+          source: 'mock-exam' as const,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+    if (missedMock.length > 0) {
+      void logQuizMistakes(user.uid, selectedNote?.subject || 'General', missedMock);
+    }
   }, [
     examSubmitted,
-    examQuestions.length,
+    examQuestions,
+    examAnswers,
     user,
     notes,
     selectedNoteId,
@@ -549,8 +576,17 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
                           type="button"
                           disabled={selectedChoice === null}
                           onClick={() => {
-                            if (selectedChoice === quizQuestions[quizIdx].correctIndex) {
+                            const currentQ = quizQuestions[quizIdx];
+                            if (selectedChoice === currentQ.correctIndex) {
                               setQuizScore((s) => s + 1);
+                            } else if (selectedChoice !== null) {
+                              quizMistakesRef.current.push({
+                                question: currentQ.question,
+                                chosenAnswer: currentQ.choices[selectedChoice] || 'Unknown',
+                                correctAnswer: currentQ.choices[currentQ.correctIndex] || '',
+                                rationale: currentQ.rationale,
+                                source: 'quiz',
+                              });
                             }
                             setCheckedAnswer(true);
                           }}
@@ -576,6 +612,13 @@ export default function PDFStudyStudio({ notes, onOpenUploadWizard }: PDFStudySt
                                   quizQuestions.length,
                                   selectedNote?.subject
                                 ).then(() => setStatsSynced(true));
+                                if (quizMistakesRef.current.length > 0) {
+                                  void logQuizMistakes(
+                                    user.uid,
+                                    selectedNote?.subject || 'General',
+                                    quizMistakesRef.current
+                                  );
+                                }
                               }
                             }
                           }}

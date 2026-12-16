@@ -3,6 +3,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   serverTimestamp,
   setDoc,
@@ -11,6 +12,7 @@ import {
   cacheFlashcardDecksOffline,
   getCachedFlashcardDecksOffline,
 } from './offlineCache';
+import { getLocalDaysRemaining, sanitizePlanDocId } from './studyPlanUtils';
 
 export type SM2Quality = 1 | 2 | 3 | 4 | 5;
 
@@ -22,8 +24,16 @@ export interface SM2Card {
   repetitions: number;
   intervalDays: number;
   easeFactor: number;
+  lapseCount?: number;
   dueAtMs: number;
   lastReviewedAtMs?: number;
+}
+
+export interface ExamScheduleRef {
+  id?: string;
+  subject?: string;
+  subjectName?: string;
+  examDate?: string;
 }
 
 export interface SM2Deck {
@@ -65,14 +75,60 @@ export function createSM2Card(
 }
 
 /**
- * Canonical SuperMemo-2 (SM-2) scheduling algorithm.
- * quality: 1 = Again, 3 = Hard, 4 = Good, 5 = Easy.
+ * Finds the nearest upcoming (non-expired) exam for a given deck subject from studyPlans.
  */
-export function reviewSM2Card(card: SM2Card, quality: SM2Quality, nowMs: number = Date.now()): SM2Card {
+export function getNearestExamForSubject(
+  subject: string,
+  studyPlans: ExamScheduleRef[]
+): { examDate: string; daysUntilExam: number } | null {
+  const targetSlug = sanitizePlanDocId(subject || '');
+  if (!targetSlug || targetSlug === 'study_plan') return null;
+
+  let best: { examDate: string; daysUntilExam: number } | null = null;
+  for (const plan of studyPlans) {
+    const planSubject = String(plan.subject || plan.subjectName || '');
+    const planSlug = sanitizePlanDocId(planSubject);
+    const matches =
+      planSlug === targetSlug ||
+      planSlug.includes(targetSlug) ||
+      targetSlug.includes(planSlug);
+    if (!matches || !plan.examDate) continue;
+
+    const days = getLocalDaysRemaining(plan.examDate);
+    if (days === null || days < 0) continue;
+    if (!best || days < best.daysUntilExam) {
+      best = { examDate: plan.examDate, daysUntilExam: days };
+    }
+  }
+  return best;
+}
+
+export function getExamPriorityScore(card: SM2Card, daysUntilExam?: number | null): number {
+  const easePenalty = Math.max(0, 3.0 - (card.easeFactor || 2.5)) * 2;
+  const lapses = card.lapseCount || 0;
+  const urgencyBonus =
+    typeof daysUntilExam === 'number' && daysUntilExam >= 0 && daysUntilExam <= 3
+      ? 4 - daysUntilExam
+      : 0;
+  return easePenalty + lapses + urgencyBonus;
+}
+
+/**
+ * Exam-aware SuperMemo-2 (SM-2) scheduling algorithm.
+ * When `daysUntilExam >= 0`, clamps intervals to peak 2 days before the paper
+ * so cards resurface in the 48-hour pre-exam window.
+ */
+export function reviewSM2Card(
+  card: SM2Card,
+  quality: SM2Quality,
+  nowMs: number = Date.now(),
+  daysUntilExam?: number | null
+): SM2Card {
   const q = Math.min(5, Math.max(1, quality));
   let repetitions = card.repetitions || 0;
   let intervalDays = card.intervalDays || 0;
   let easeFactor = card.easeFactor || 2.5;
+  const lapseCount = (card.lapseCount || 0) + (q < 3 ? 1 : 0);
 
   if (q < 3) {
     repetitions = 0;
@@ -88,6 +144,11 @@ export function reviewSM2Card(card: SM2Card, quality: SM2Quality, nowMs: number 
     repetitions += 1;
   }
 
+  if (typeof daysUntilExam === 'number' && daysUntilExam >= 0) {
+    const maxIntervalDays = Math.max(1, daysUntilExam - 2);
+    intervalDays = Math.min(intervalDays, maxIntervalDays);
+  }
+
   easeFactor = Math.max(
     1.3,
     Number((easeFactor + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))).toFixed(3))
@@ -98,8 +159,46 @@ export function reviewSM2Card(card: SM2Card, quality: SM2Quality, nowMs: number 
     repetitions,
     intervalDays,
     easeFactor,
+    lapseCount,
     lastReviewedAtMs: nowMs,
     dueAtMs: nowMs + intervalDays * DAY_MS,
+  };
+}
+
+export function getDueCards(
+  deck: SM2Deck,
+  nowMs: number = Date.now(),
+  daysUntilExam?: number | null
+): SM2Card[] {
+  const due = (deck.cards || []).filter((c) => (c.dueAtMs || 0) <= nowMs);
+  if (typeof daysUntilExam === 'number' && daysUntilExam >= 0 && daysUntilExam <= 3) {
+    return [...due].sort(
+      (a, b) => getExamPriorityScore(b, daysUntilExam) - getExamPriorityScore(a, daysUntilExam)
+    );
+  }
+  return due;
+}
+
+export function getDeckExamPeakInfo(
+  deck: SM2Deck,
+  studyPlans: ExamScheduleRef[],
+  nowMs: number = Date.now()
+) {
+  const nearest = getNearestExamForSubject(deck.subject, studyPlans);
+  const cards = deck.cards || [];
+  const highRiskCount = cards.filter(
+    (c) =>
+      (c.easeFactor || 2.5) < 2.2 ||
+      (c.lapseCount || 0) > 0 ||
+      (c.dueAtMs || 0) <= nowMs + 2 * DAY_MS
+  ).length;
+  const dueCount = cards.filter((c) => (c.dueAtMs || 0) <= nowMs).length;
+
+  return {
+    examDate: nearest?.examDate ?? null,
+    daysUntilExam: nearest?.daysUntilExam ?? null,
+    highRiskCount,
+    dueCount,
   };
 }
 
@@ -179,15 +278,28 @@ export async function saveDeckCardReview(
   userId: string,
   deckId: string,
   cardId: string,
-  quality: SM2Quality
+  quality: SM2Quality,
+  daysUntilExam?: number | null
 ): Promise<SM2Card[]> {
   const deckRef = doc(db, 'users', userId, 'flashcardDecks', deckId);
   const snap = await getDoc(deckRef);
   if (!snap.exists()) return [];
 
   const data = snap.data() as Partial<SM2Deck>;
+  let resolvedDaysUntilExam = daysUntilExam;
+  if (resolvedDaysUntilExam === undefined && data.subject) {
+    try {
+      const plansSnap = await getDocs(collection(db, 'users', userId, 'studyPlans'));
+      const plans = plansSnap.docs.map((d) => d.data() as ExamScheduleRef);
+      resolvedDaysUntilExam = getNearestExamForSubject(data.subject, plans)?.daysUntilExam ?? null;
+    } catch {
+      resolvedDaysUntilExam = null;
+    }
+  }
+
+  const nowMs = Date.now();
   const updatedCards = (data.cards || []).map((c) =>
-    c.id === cardId ? reviewSM2Card(c, quality) : c
+    c.id === cardId ? reviewSM2Card(c, quality, nowMs, resolvedDaysUntilExam) : c
   );
 
   await setDoc(
