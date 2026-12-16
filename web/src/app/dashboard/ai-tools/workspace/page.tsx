@@ -71,7 +71,9 @@ function WorkspaceContent() {
   const searchParams = useSearchParams();
   const noteId = searchParams.get('noteId');
   const queryTopic = searchParams.get('topic');
-  const initialTab = searchParams.get('tab') || 'summary';
+  const fromPyq = searchParams.get('from') === 'pyq';
+  const pyqSubject = searchParams.get('subject');
+  const initialTab = searchParams.get('tab') || (fromPyq ? 'quiz' : 'summary');
   const subjectId = searchParams.get('subjectId');
   const unitId = searchParams.get('unitId');
   const router = useRouter();
@@ -149,13 +151,35 @@ Description: ${fullText || 'Syllabus and study notes on ' + data.title + '.'}`;
         } finally {
           setLoadingNote(false);
         }
+      } else if (fromPyq && typeof window !== 'undefined') {
+        const rawSeed = sessionStorage.getItem('noteshub_pyq_mock_seed');
+        if (rawSeed) {
+          try {
+            const parsed = JSON.parse(rawSeed) as { subject?: string; text?: string };
+            if (parsed.text) {
+              setRawText(parsed.text);
+              setNoteInfo({
+                title: `${parsed.subject || pyqSubject || 'Subject'} (High-Yield PYQ)`,
+                subject: parsed.subject || pyqSubject || 'Exam',
+              });
+              setActiveTab('quiz');
+              return;
+            }
+          } catch {
+            // fallback below
+          }
+        }
+        if (pyqSubject) {
+          setRawText(`High-Yield PYQ Mock Exam Topics for ${pyqSubject}`);
+          setActiveTab('quiz');
+        }
       } else if (queryTopic) {
         setRawText(`Topic: ${queryTopic}\nCore conceptual study content and exam mapping regarding ${queryTopic}.`);
       }
     };
 
     loadSourceData();
-  }, [noteId, queryTopic, mounted]);
+  }, [noteId, queryTopic, fromPyq, pyqSubject, mounted]);
 
   // Auto-scroll chat scroller
   useEffect(() => {

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { Suspense, useState, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import ExamTimetableBuilder from '@/components/ExamTimetableBuilder';
 import { useAuth } from '@/hooks/useAuth';
@@ -10,6 +10,14 @@ import { db } from '@/lib/firebase';
 import { doc, setDoc, deleteDoc, collection, onSnapshot, query } from 'firebase/firestore';
 import { generateAI } from '@/lib/aiClient';
 import { getLocalDaysRemaining, sanitizePlanDocId } from '@/lib/studyPlanUtils';
+import {
+  computeUnitTimeAllocations,
+  PYQAnalysisRecord,
+} from '@/lib/pyqPredictor';
+import {
+  calculateUnitConfidence,
+  getCurriculumProgress,
+} from '@/lib/curriculumData';
 import { toast } from 'sonner';
 import { 
   CalendarRange, 
@@ -19,7 +27,8 @@ import {
   Loader2,
   Trash2,
   AlertTriangle,
-  X
+  X,
+  Target,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -103,15 +112,18 @@ function formatPlanCountdown(plan: StudyPlan): { label: string; isExpired: boole
   return { label: `Exam in ${daysLeft} days`, isExpired: false };
 }
 
-export default function PlannerPage() {
+function PlannerPageContent() {
+  const searchParams = useSearchParams();
+  const initialSubjectParam = searchParams.get('subject') || '';
   const { user, loading } = useAuth();
   const router = useRouter();
   const mounted = useMounted();
   const [userData, setUserData] = useState<PlannerUserData | null>(null);
 
   // Form inputs
-  const [subject, setSubject] = useState('');
+  const [subject, setSubject] = useState(initialSubjectParam);
   const [examDate, setExamDate] = useState('');
+  const [dailyHours, setDailyHours] = useState(4);
   const [loadingUser, setLoadingUser] = useState(true);
 
   // Planner states
@@ -121,6 +133,7 @@ export default function PlannerPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null);
   const [savedPlans, setSavedPlans] = useState<StudyPlan[]>([]);
+  const [pyqBySubjectKey, setPyqBySubjectKey] = useState<Record<string, PYQAnalysisRecord>>({});
   const [activePlanId, setActivePlanId] = useState<string | null>(null);
   const [optimisticProgress, setOptimisticProgress] = useState<Record<string, string[]>>({});
   const [plannerMode, setPlannerMode] = useState<'exam-mode' | 'single-subject'>('exam-mode');
@@ -170,15 +183,58 @@ export default function PlannerPage() {
       toast.error('Could not load study plans.');
     });
 
+    const unsubPyq = onSnapshot(
+      collection(db, 'users', user.uid, 'pyqAnalytics'),
+      (snap) => {
+        const next: Record<string, PYQAnalysisRecord> = {};
+        snap.docs.forEach((d) => {
+          next[d.id] = d.data() as PYQAnalysisRecord;
+        });
+        setPyqBySubjectKey(next);
+      },
+      (err) => {
+        console.warn('Could not load PYQ analytics:', err);
+      }
+    );
+
     return () => {
       unsubUser();
       unsubscribe();
+      unsubPyq();
     };
   }, [user, mounted]);
 
   const activePlan = savedPlans.find((p) => p.id === activePlanId) || savedPlans[0] || null;
   const checkedTasks = activePlan
     ? (optimisticProgress[activePlan.id] ?? activePlan.progress ?? [])
+    : [];
+
+  const formPyq = subject.trim() ? pyqBySubjectKey[sanitizePlanDocId(subject)] || null : null;
+  const activePyq =
+    formPyq || (activePlan ? pyqBySubjectKey[sanitizePlanDocId(activePlan.subject)] || null : null);
+
+  const unitConfidenceMap: Record<string, number> = {};
+  if (user && userData) {
+    const subs = getCurriculumProgress(user.uid, userData.branch || 'cse', userData.semester || '1');
+    subs.forEach((s) =>
+      s.units.forEach((u) => {
+        const conf = calculateUnitConfidence(u);
+        unitConfidenceMap[u.name] = conf;
+        unitConfidenceMap[u.name.toLowerCase()] = conf;
+      })
+    );
+  }
+
+  const formDaysLeft = getLocalDaysRemaining(examDate);
+  const previewTotalHours =
+    (formDaysLeft && formDaysLeft > 0 ? formDaysLeft : activePlan?.daysRemaining || 5) *
+    Math.max(1, dailyHours);
+  const pyqAllocations = activePyq
+    ? computeUnitTimeAllocations({
+        unitStats: activePyq.unitStats || [],
+        totalHours: previewTotalHours,
+        unitConfidenceMap,
+      })
     : [];
 
   const matchingExistingPlan = subject.trim()
@@ -208,12 +264,34 @@ export default function PlannerPage() {
     setPendingConflictPlan(null);
     setGenerating(true);
     try {
+      const pyqForSubject = pyqBySubjectKey[sanitizePlanDocId(cleanSubject)] || null;
+      let pyqGuidance = '';
+      if (pyqForSubject && pyqForSubject.unitStats.length > 0) {
+        const allocs = computeUnitTimeAllocations({
+          unitStats: pyqForSubject.unitStats,
+          totalHours: daysRemaining * Math.max(1, dailyHours),
+          unitConfidenceMap,
+        });
+        const unitLines = allocs
+          .map(
+            (a) =>
+              `- ${a.unit}: ${a.weightagePct}% marks share, ${a.allocatedHours} hrs (${a.sessionMinutes}-min ${a.focusStyle} blocks). Focus topics: ${a.sampleTopics.join(', ')}`
+          )
+          .join('\n');
+        const repeatLines = (pyqForSubject.repeatedTopics || [])
+          .slice(0, 6)
+          .map((t) => `- ${t.topic} (${t.paperCount}/${t.totalPapers} PYQs, ~${t.avgMarks}M, ${t.dominantType})`)
+          .join('\n');
+        pyqGuidance = `${unitLines}\nRepeated High-Yield Topics:\n${repeatLines}`;
+      }
+
       const generatedPlan = await generateAI({
         type: 'planner',
         subject: cleanSubject,
         daysRemaining,
         branch: userData?.branch || 'cse',
         semester: userData?.semester || '1',
+        syllabusText: pyqGuidance || undefined,
       });
 
       const normalizedDays = normalizePlanDays(generatedPlan);
@@ -449,6 +527,30 @@ export default function PlannerPage() {
                     className="w-full px-3.5 h-10 bg-[#FBFBF9] border border-[#E5E5DF] rounded-lg outline-none focus:border-[#1D4ED8] focus:bg-white transition-colors font-medium text-xs text-[#141413] cursor-pointer"
                   />
                 </div>
+
+                {formPyq && (
+                  <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#1D4ED8] flex items-center gap-1">
+                        <Target size={13} /> PYQ Weightage Active ({formPyq.top3CoveragePct}% in Top 3 Units)
+                      </span>
+                      <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-white text-[#1D4ED8]">
+                        {formPyq.dominantStyle}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#575752]">
+                      <span>Daily Study Hours:</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={14}
+                        value={dailyHours}
+                        onChange={(e) => setDailyHours(Math.max(1, Math.min(14, Number(e.target.value) || 4)))}
+                        className="w-16 px-2 py-1 bg-white border border-indigo-200 rounded text-xs font-semibold text-[#141413]"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {formError && (
                   <div className="p-2.5 rounded-lg bg-[#FFF1F2] border border-[#FECDD3] text-[11px] font-medium text-[#BE123C]">
@@ -700,6 +802,41 @@ export default function PlannerPage() {
                         <span>{completedTasksCount} / {totalTasks} Tasks</span>
                       </div>
                     </div>
+
+                    {activePyq && pyqAllocations.length > 0 && (
+                      <div className="pt-3 border-t border-slate-100 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-[#1D4ED8] flex items-center gap-1.5">
+                            <Target size={13} /> PYQ Smart Hour Allocation ({previewTotalHours}h total · {activePyq.numericalOverallPct}% Practice)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => router.push('/dashboard/pyq')}
+                            className="text-[11px] font-semibold text-[#1D4ED8] hover:underline cursor-pointer"
+                          >
+                            Edit PYQs
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {pyqAllocations.slice(0, 4).map((alloc) => (
+                            <div
+                              key={alloc.unit}
+                              className="p-2.5 rounded-xl bg-[#FBFBF9] border border-[#E5E5DF] flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-[#141413] truncate">{alloc.unit}</p>
+                                <p className="text-[10px] text-[#575752]">
+                                  {alloc.weightagePct}% marks · {alloc.sessionMinutes}m {alloc.focusStyle} blocks
+                                </p>
+                              </div>
+                              <span className="px-2 py-1 rounded-lg bg-indigo-50 text-[#1D4ED8] text-xs font-bold shrink-0">
+                                {alloc.allocatedHours}h
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Day Timeline */}
@@ -774,5 +911,19 @@ export default function PlannerPage() {
 
       </main>
     </div>
+  );
+}
+
+export default function PlannerPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#F9FAFB] flex items-center justify-center">
+          <Loader2 className="animate-spin text-[#1E293B]" size={40} />
+        </div>
+      }
+    >
+      <PlannerPageContent />
+    </Suspense>
   );
 }

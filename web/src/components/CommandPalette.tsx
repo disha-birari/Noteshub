@@ -36,6 +36,7 @@ const QUICK_ROUTES = [
   { label: 'AI Study Center', path: '/dashboard/ai-tools', icon: Brain },
   { label: 'Exam Blueprint & PYQs', path: '/dashboard/ai-tools/blueprint', icon: BookOpen },
   { label: 'Study Planner', path: '/dashboard/planner', icon: CalendarRange },
+  { label: 'PYQ Weightage Predictor', path: '/dashboard/pyq', icon: Activity },
   { label: 'Study Circles', path: '/dashboard/circles', icon: Users },
   { label: 'Focus Space (Pomodoro)', path: '/dashboard/focus', icon: Timer },
   { label: 'My Library', path: '/dashboard/library', icon: Folder },

@@ -264,6 +264,11 @@ service cloud.firestore {
       match /noteVoiceNotes/{voiceNoteId} {
         allow read, write: if isOwner(userId);
       }
+
+      // User PYQ (Previous Year Question) Analytics Subcollection
+      match /pyqAnalytics/{subjectKey} {
+        allow read, write: if isOwner(userId);
+      }
     }
 
     // Admins Collection (managed exclusively via Console / Admin SDK)

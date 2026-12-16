@@ -335,9 +335,12 @@ ${text}`,
     if (!subject?.trim() || !daysRemaining || daysRemaining <= 0) {
       throw new Error('Subject and positive daysRemaining are required for study planner.');
     }
+    const weightGuidance = syllabusText?.trim()
+      ? `\n\nUse these Past-Paper (PYQ) Unit Weightages & Priority Hour Allocations to weight the schedule (give MORE days and longer problem-solving tasks to high-weightage numerical units, and concise recall tasks to low-weightage theory units):\n${syllabusText.trim()}`
+      : '';
     return {
       prompt: `You are an academic study scheduler. Create a day-by-day revision study plan for the subject "${subject}" which is in the "${branch || 'engineering'}" curriculum for semester "${semester || '1'}".
-There are exactly ${daysRemaining} days remaining until the exam. Please distribute standard course topics, revision tasks, and practice exercises evenly across these ${daysRemaining} days.
+There are exactly ${daysRemaining} days remaining until the exam. Please distribute standard course topics, revision tasks, and practice exercises across these ${daysRemaining} days.${weightGuidance}
 
 Each day must have a daily 'title' (focus topic) and a list of 'tasks' (specific actionable study/practice items for that day).
 

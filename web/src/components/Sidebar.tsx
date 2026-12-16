@@ -22,6 +22,7 @@ import {
   Search,
   Sun,
   Moon,
+  Target,
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { openCommandPalette } from '@/components/CommandPalette';
@@ -47,6 +48,7 @@ const NAV_GROUPS = [
       { name: 'Voice Assistant', icon: Mic, path: '/dashboard/voice' },
       { name: 'AI Study Center', icon: Brain, path: '/dashboard/ai-tools' },
       { name: 'Study Planner', icon: CalendarRange, path: '/dashboard/planner' },
+      { name: 'PYQ Predictor', icon: Target, path: '/dashboard/pyq' },
       { name: 'Performance AI', icon: Activity, path: '/dashboard/performance' },
     ],
   },
