@@ -4,7 +4,7 @@ import {
   getErrorMessage,
   isClearlyNonStudyPrompt,
 } from './aiHelpers';
-import { callAIGateway } from './aiGatewayClient';
+import { callAIGateway, streamAIGateway } from './aiGatewayClient';
 
 // ==========================================
 // ⚡ RAG-LITE CACHE & RETRIEVAL (FAQ CACHE)
@@ -297,6 +297,34 @@ export const generateAI = async (payload: AIPayload) => {
   }
 
   return result;
+};
+
+export const generateAIStream = async (
+  payload: AIPayload,
+  onToken: (accumulated: string) => void
+): Promise<string> => {
+  const { type, message, history, systemInstruction } = payload;
+
+  if (type === 'chat' && message && isClearlyNonStudyPrompt(message)) {
+    onToken(NON_STUDY_REFUSAL_MESSAGE);
+    return NON_STUDY_REFUSAL_MESSAGE;
+  }
+
+  const isStandaloneChat = type === 'chat' && !systemInstruction && (!history || history.length === 0);
+  if (isStandaloneChat && message) {
+    const cachedResponse = await searchCache(message, 'chat');
+    if (cachedResponse) {
+      onToken(cachedResponse);
+      return cachedResponse;
+    }
+  }
+
+  const fullText = await streamAIGateway(payload as unknown as Record<string, unknown>, onToken);
+  const isRefusal = fullText.toLowerCase().includes('not about studies');
+  if (!isRefusal && isStandaloneChat && message && fullText) {
+    await writeCache(message, fullText, 'chat');
+  }
+  return fullText;
 };
 
 async function executeCoreAI(payload: AIPayload) {

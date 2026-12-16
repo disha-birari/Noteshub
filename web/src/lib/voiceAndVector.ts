@@ -241,13 +241,49 @@ export function cosineSimilarity(a: number[], b: number[]): number {
   return denom > 0 ? dot / denom : 0;
 }
 
+/**
+ * Structure-aware chunker: preserves Markdown headings, slide/unit headers,
+ * and paragraph/equation boundaries before packing up to `maxWords`.
+ */
 export function chunkText(text: string, maxWords: number = 220): string[] {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
+  const normalized = text.replace(/\r\n/g, '\n').trim();
+  if (!normalized) return [];
+
+  const sections = normalized
+    .split(/\n(?=#{1,4}\s+|(?:Unit|Module|Chapter|Slide|Section)\s+\d+|\s*\n)/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   const chunks: string[] = [];
-  for (let i = 0; i < words.length; i += maxWords) {
-    chunks.push(words.slice(i, i + maxWords).join(' '));
+  let buffer: string[] = [];
+  let bufferWords = 0;
+
+  const flush = () => {
+    if (buffer.length > 0) {
+      chunks.push(buffer.join('\n\n'));
+      buffer = [];
+      bufferWords = 0;
+    }
+  };
+
+  for (const section of sections) {
+    const words = section.split(/\s+/).filter(Boolean);
+    if (words.length > maxWords) {
+      flush();
+      for (let i = 0; i < words.length; i += maxWords) {
+        chunks.push(words.slice(i, i + maxWords).join(' '));
+      }
+      continue;
+    }
+
+    if (bufferWords + words.length > maxWords && buffer.length > 0) {
+      flush();
+    }
+    buffer.push(section);
+    bufferWords += words.length;
   }
+  flush();
+
   return chunks;
 }
 
@@ -398,50 +434,116 @@ export async function searchUserNoteVectors(
       );
     }
 
-    const scored: VectorSearchMatch[] = [];
-    for (const data of candidates) {
+    const tokenizeForBM25 = (str: string) =>
+      str
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((t) => t.length >= 2 && !VECTOR_STOP_WORDS.has(t));
+
+    const queryTokens = tokenizeForBM25(queryText);
+    const docTokenLists = candidates.map((c) =>
+      tokenizeForBM25(`${c.title || ''} ${c.subject || ''} ${c.text || ''}`)
+    );
+    const avgDocLen =
+      docTokenLists.reduce((acc, list) => acc + list.length, 0) / Math.max(1, docTokenLists.length);
+
+    const dfMap = new Map<string, number>();
+    for (const qTok of new Set(queryTokens)) {
+      let df = 0;
+      for (const dTokens of docTokenLists) {
+        if (dTokens.includes(qTok)) df++;
+      }
+      dfMap.set(qTok, df);
+    }
+
+    const computeBm25 = (dTokens: string[]) => {
+      if (queryTokens.length === 0 || dTokens.length === 0) return 0;
+      const k1 = 1.5;
+      const b = 0.75;
+      const tfMap = new Map<string, number>();
+      for (const t of dTokens) tfMap.set(t, (tfMap.get(t) || 0) + 1);
+      let score = 0;
+      for (const qTok of new Set(queryTokens)) {
+        const tf = tfMap.get(qTok) || 0;
+        if (tf === 0) continue;
+        const df = dfMap.get(qTok) || 0;
+        const idf = Math.log(1 + (candidates.length - df + 0.5) / (df + 0.5));
+        score += (idf * tf * (k1 + 1)) / (tf + k1 * (1 - b + (b * dTokens.length) / Math.max(1, avgDocLen)));
+      }
+      return score;
+    };
+
+    interface HybridCandidate {
+      match: VectorSearchMatch;
+      denseScore: number;
+      bm25Score: number;
+    }
+
+    const pool: HybridCandidate[] = [];
+    candidates.forEach((data, idx) => {
       const chunkVec = data.embedding!;
       const chunkTextStr = data.text!;
       const matchingQueryVec = vectorsByLength.get(chunkVec.length);
+      const bm25Score = computeBm25(docTokenLists[idx]);
 
+      let denseScore = 0;
       if (matchingQueryVec && (chunkVec.length !== localQueryVec.length || data.embeddingModel === 'local-hash-256')) {
-        const similarity = cosineSimilarity(matchingQueryVec, chunkVec);
-        if (similarity >= 0.28) {
-          scored.push({
+        denseScore = cosineSimilarity(matchingQueryVec, chunkVec);
+      } else {
+        const localChunkVec = buildLocalHashEmbedding(chunkTextStr);
+        const localSim = cosineSimilarity(localQueryVec, localChunkVec);
+        const docKeywords =
+          Array.isArray(data.keywords) && data.keywords.length > 0
+            ? data.keywords
+            : extractVectorKeywords(chunkTextStr, data.title, data.subject, 24);
+        const kwSim = computeKeywordOverlap(queryKeywords, docKeywords);
+        denseScore = Number((0.65 * localSim + 0.35 * kwSim).toFixed(4));
+      }
+
+      if (denseScore >= 0.22 || bm25Score >= 0.8) {
+        pool.push({
+          match: {
             noteId: data.noteId,
             sourceType: data.sourceType,
             title: data.title || 'Saved Note',
             subject: data.subject || 'General',
             text: chunkTextStr,
-            similarity,
-          });
-        }
-        continue;
-      }
-
-      // Dimension mismatch fallback: compute local-hash + lexical keyword similarity on chunk text
-      const localChunkVec = buildLocalHashEmbedding(chunkTextStr);
-      const localSim = cosineSimilarity(localQueryVec, localChunkVec);
-      const docKeywords =
-        Array.isArray(data.keywords) && data.keywords.length > 0
-          ? data.keywords
-          : extractVectorKeywords(chunkTextStr, data.title, data.subject, 24);
-      const kwSim = computeKeywordOverlap(queryKeywords, docKeywords);
-      const blendedSimilarity = Number((0.65 * localSim + 0.35 * kwSim).toFixed(4));
-
-      if (blendedSimilarity >= 0.22 || (kwSim >= 0.25 && blendedSimilarity >= 0.16)) {
-        scored.push({
-          noteId: data.noteId,
-          sourceType: data.sourceType,
-          title: data.title || 'Saved Note',
-          subject: data.subject || 'General',
-          text: chunkTextStr,
-          similarity: blendedSimilarity,
+            similarity: denseScore,
+          },
+          denseScore,
+          bm25Score,
         });
       }
-    }
+    });
 
-    return scored.sort((a, b) => b.similarity - a.similarity).slice(0, topK);
+    if (pool.length === 0) return [];
+
+    // Reciprocal Rank Fusion (RRF) combining Dense Vector + BM25 Sparse rankings
+    const byDense = [...pool].sort((a, b) => b.denseScore - a.denseScore);
+    const byBm25 = [...pool].sort((a, b) => b.bm25Score - a.bm25Score);
+    const denseRankMap = new Map(byDense.map((item, i) => [item, i + 1]));
+    const bm25RankMap = new Map(byBm25.map((item, i) => [item, i + 1]));
+    const kRrf = 60;
+
+    return pool
+      .map((item) => {
+        const rDense = denseRankMap.get(item) || pool.length;
+        const rBm25 = bm25RankMap.get(item) || pool.length;
+        const rrf = 1 / (kRrf + rDense) + 1 / (kRrf + rBm25);
+        const blendedSim = Math.min(
+          0.99,
+          Math.max(item.denseScore, Math.min(0.95, item.bm25Score / 8)) * 0.8 + rrf * 6
+        );
+        return {
+          ...item.match,
+          similarity: Number(blendedSim.toFixed(4)),
+          _rrf: rrf,
+        };
+      })
+      .sort((a, b) => b._rrf - a._rrf)
+      .slice(0, topK)
+      .map(({ _rrf: _, ...rest }) => rest);
   } catch (err) {
     console.warn('Vector search failed:', err);
     return [];

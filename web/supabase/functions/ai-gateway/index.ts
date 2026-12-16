@@ -829,9 +829,118 @@ Deno.serve(async (req: Request) => {
     }
 
     const referer = req.headers.get('origin') || 'https://dishas-project.web.app';
+    if (body.stream === true && !config.jsonMode) {
+      return await streamMultiProvider(config, referer);
+    }
     const result = await generateMultiProvider(config, referer);
     return jsonResponse({ result });
   } catch (err: unknown) {
     return jsonResponse({ error: getErrorMessage(err) }, 500);
   }
 });
+
+/**
+ * Streams LLM tokens over SSE (`data: {"token":"..."}\n\n`) using Gemini SSE
+ * with automatic failover to non-streaming providers emitted as progressive SSE chunks.
+ */
+async function streamMultiProvider(config: AIRequestConfig, referer: string): Promise<Response> {
+  const geminiKey = Deno.env.get('GEMINI_API_KEY') || '';
+  if (geminiKey) {
+    try {
+      const sanitizedHistory = sanitizeHistory(config.history);
+      const contents = [
+        ...sanitizedHistory.map((m) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.content }],
+        })),
+        { role: 'user', parts: [{ text: config.prompt }] },
+      ];
+      const upstream = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse&key=${geminiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: config.systemPrompt }] },
+            contents,
+            generationConfig: sanitizedHistory.length > 0 ? { maxOutputTokens: 1500 } : undefined,
+          }),
+        }
+      );
+
+      if (upstream.ok && upstream.body) {
+        const encoder = new TextEncoder();
+        const decoder = new TextDecoder();
+        const reader = upstream.body.getReader();
+        const stream = new ReadableStream({
+          async start(controller) {
+            let buffer = '';
+            try {
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
+                for (const line of lines) {
+                  if (!line.startsWith('data:')) continue;
+                  const raw = line.slice(5).trim();
+                  if (!raw || raw === '[DONE]') continue;
+                  try {
+                    const parsed = JSON.parse(raw) as {
+                      candidates?: { content?: { parts?: { text?: string }[] } }[];
+                    };
+                    const token = parsed.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                    if (token) {
+                      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ token })}\n\n`));
+                    }
+                  } catch {
+                    // Ignore partial JSON frames
+                  }
+                }
+              }
+              controller.enqueue(encoder.encode('data: {"done":true}\n\n'));
+              controller.close();
+            } catch (err) {
+              controller.error(err);
+            }
+          },
+        });
+
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            ...corsHeaders,
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache',
+          },
+        });
+      }
+    } catch {
+      // Fall back to multi-provider completion streamed as SSE
+    }
+  }
+
+  const fullText = String(await generateMultiProvider(config, referer));
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    start(controller) {
+      const words = fullText.split(/(\s+)/);
+      for (let i = 0; i < words.length; i += 8) {
+        const chunk = words.slice(i, i + 8).join('');
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ token: chunk })}\n\n`));
+      }
+      controller.enqueue(encoder.encode('data: {"done":true}\n\n'));
+      controller.close();
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      ...corsHeaders,
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache',
+    },
+  });
+}

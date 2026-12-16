@@ -7,7 +7,7 @@ import { Send, Sparkles, User, Bot, Loader2, Trash2, BookOpen, ExternalLink, Ref
 import Sidebar from '@/components/Sidebar';
 import StructuredAIResponse from '@/components/StructuredAIResponse';
 import { useAuth } from '@/hooks/useAuth';
-import { generateAI } from '@/lib/aiClient';
+import { generateAIStream } from '@/lib/aiClient';
 import {
   searchUserNoteVectors,
   syncLibraryNotesToVectors,
@@ -164,12 +164,34 @@ export default function AIPage() {
         }
       }
 
-      const result = await generateAI({
-        type: 'chat',
-        message: promptText,
-        history: messages.map((m) => ({ role: m.role, text: m.parts })),
-        ...(systemInstruction ? { systemInstruction } : {}),
-      });
+      // Seed placeholder streaming message
+      setMessages([
+        ...updatedWithUser,
+        {
+          role: 'model',
+          parts: '',
+          ...(citations.length > 0 ? { citations } : {}),
+        },
+      ]);
+
+      const result = await generateAIStream(
+        {
+          type: 'chat',
+          message: promptText,
+          history: messages.map((m) => ({ role: m.role, text: m.parts })),
+          ...(systemInstruction ? { systemInstruction } : {}),
+        },
+        (accumulated) => {
+          setMessages([
+            ...updatedWithUser,
+            {
+              role: 'model',
+              parts: accumulated,
+              ...(citations.length > 0 ? { citations } : {}),
+            },
+          ]);
+        }
+      );
 
       const updatedWithModel = [
         ...updatedWithUser,
