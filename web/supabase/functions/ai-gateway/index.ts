@@ -355,6 +355,49 @@ Return ONLY a JSON array of objects with the exact schema:
     };
   }
 
+  if (type === 'pyq-extract') {
+    if (!pyqText?.trim()) {
+      throw new Error('Past-paper text is required for PYQ extraction.');
+    }
+    const unitHint = syllabusText?.trim()
+      ? `Map each question's "unit" to the closest official unit from this syllabus list:\n${syllabusText.trim()}`
+      : 'Group questions into clear Unit names (e.g. "Unit 1: <Topic>", "Unit 2: <Topic>").';
+
+    return {
+      prompt: `You are an expert university exam paper analyzer for "${subject || 'Academic Subject'}".
+Extract EVERY question and sub-question from the past question paper text below.
+${unitHint}
+
+Rules:
+- "marks": numeric mark value for the sub-question (if unspecified, estimate fairly based on section header, e.g., 2, 5, or 10).
+- "questionType": MUST be one of "numerical", "derivation", "theory", or "code_or_diagram".
+- "isOptionalGroup": if questions are alternatives (e.g., "Q2 OR Q3", "Attempt any 2 of 3"), give all options in that choice block the exact same group ID like "Q2_OR_Q3" or "SEC_B_CHOICE"; otherwise "".
+- "topic": short specific micro-topic name (2-5 words, e.g. "BCNF Decomposition", "Dijkstra's Algorithm").
+
+Return ONLY a valid JSON object with this exact schema:
+{
+  "paperLabel": "Short paper label if visible (e.g. May 2024)",
+  "questions": [
+    {
+      "questionNumber": "Q1a",
+      "questionText": "Cleaned question prompt",
+      "marks": 5,
+      "unit": "Unit 3: Normalization",
+      "topic": "BCNF Decomposition",
+      "questionType": "numerical",
+      "isOptionalGroup": ""
+    }
+  ]
+}
+
+Past Question Paper Text:
+${pyqText.slice(0, 24000)}`,
+      systemPrompt: 'You are a precise academic exam paper parser that outputs strictly valid JSON.',
+      jsonMode: true,
+      expectArray: false,
+    };
+  }
+
   if (type === 'voice-react') {
     if (!text?.trim()) throw new Error('Lecture transcript is required for ReAct analysis.');
     const todayIso = new Date().toISOString().split('T')[0];
